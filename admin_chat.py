@@ -31,12 +31,18 @@ class ConvBody(BaseModel):
 
 # Reasoning levels as llama-server's own web UI has them: a token budget for the
 # model's thinking per request (llama.cpp only — dropped for external models).
+# Default sends nothing, so llama-server's own setting applies (hawk runs it
+# with --reasoning off). The other levels set enable_thinking per request.
+def _think(budget: int, on: bool = True) -> dict:
+    return {"reasoning_budget_tokens": budget, "chat_template_kwargs": {"enable_thinking": on}}
+
+
 REASONING = {
-    "off": {"reasoning_budget_tokens": 0, "chat_template_kwargs": {"enable_thinking": False}},
-    "low": {"reasoning_budget_tokens": 512},
-    "medium": {"reasoning_budget_tokens": 2048},
-    "high": {"reasoning_budget_tokens": 8192},
-    "max": {"reasoning_budget_tokens": -1},
+    "off": _think(0, on=False),
+    "low": _think(512),
+    "medium": _think(2048),
+    "high": _think(8192),
+    "max": _think(-1),
 }
 
 
