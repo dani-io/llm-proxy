@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import ReactMarkdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
+import remarkBreaks from 'remark-breaks'
 import '@fontsource-variable/vazirmatn'
 import { api } from '../lib/api'
 import { AUTH_REQUIRED_EVENT, getApiUrl } from '../lib/settings'
@@ -72,6 +73,27 @@ const CHECK = 'm4.5 12.75 6 6 9-13.5'
 const WRENCH = 'M11.42 15.17 17.25 21A2.652 2.652 0 0 0 21 17.25l-5.877-5.877M11.42 15.17l2.496-3.03c.317-.384.74-.626 1.208-.766M11.42 15.17l-4.655 5.653a2.548 2.548 0 1 1-3.586-3.586l6.837-5.63m5.108-.233c.55-.164 1.163-.188 1.743-.14a4.5 4.5 0 0 0 4.486-6.336l-3.276 3.277a3.004 3.004 0 0 1-2.25-2.25l3.276-3.276a4.5 4.5 0 0 0-6.336 4.486c.091 1.076-.071 2.264-.904 2.95l-.102.085m-1.745 1.437L5.909 7.5H4.5L2.25 3.75l1.5-1.5L7.5 4.5v1.409l4.26 4.26m-1.745 1.437 1.745-1.437m6.615 8.206L15.75 15.75M4.867 19.125h.008v.008h-.008v-.008Z'
 
 // ── Markdown with per-block text direction ──
+// dir="auto" looks only at the first strong letter, so a Persian line that starts
+// with an English term ("**web_search:** برای جستجو") came out left-to-right.
+// Instead a block is right-to-left when it has a fair share of Persian letters.
+
+const FA_LETTER = /[\u0600-\u06ff\u0750-\u077f\ufb50-\ufdff\ufe70-\ufeff]/g
+const LATIN_LETTER = /[A-Za-z]/g
+
+function textOf(node) {
+  if (node == null || typeof node === 'boolean') return ''
+  if (typeof node === 'string' || typeof node === 'number') return String(node)
+  if (Array.isArray(node)) return node.map(textOf).join('')
+  return textOf(node.props?.children)
+}
+
+function textDir(text) {
+  const fa = (text.match(FA_LETTER) || []).length
+  const en = (text.match(LATIN_LETTER) || []).length
+  return fa > 0 && fa * 3 >= en ? 'rtl' : 'ltr'
+}
+
+const dirOf = (children) => textDir(textOf(children))
 
 function CodeBlock({ children, className }) {
   const toast = useToast()
@@ -97,18 +119,25 @@ function CodeBlock({ children, className }) {
 }
 
 const MD = {
-  p: (props) => <p dir="auto" className="my-2 leading-7" {...props} />,
-  li: (props) => <li dir="auto" className="my-0.5 leading-7" {...props} />,
-  ul: (props) => <ul dir="auto" className="my-2 list-disc ps-6" {...props} />,
-  ol: (props) => <ol dir="auto" className="my-2 list-decimal ps-6" {...props} />,
-  h1: (props) => <h3 dir="auto" className="mt-4 mb-2 text-lg font-semibold" {...props} />,
-  h2: (props) => <h3 dir="auto" className="mt-4 mb-2 text-base font-semibold" {...props} />,
-  h3: (props) => <h4 dir="auto" className="mt-3 mb-1.5 font-semibold" {...props} />,
-  blockquote: (props) => <blockquote dir="auto" className="my-2 border-s-4 border-slate-200 ps-3 text-slate-600" {...props} />,
+  // node is react-markdown's AST node: keep it off the DOM
+  p: ({ node, ...props }) => <p dir={dirOf(props.children)} className="my-2 leading-7" {...props} />,
+  li: ({ node, ...props }) => <li className="my-0.5 leading-7" {...props} />, // takes its list's direction
+  ul: ({ node, ...props }) => <ul dir={dirOf(props.children)} className="my-2 list-disc ps-6" {...props} />,
+  ol: ({ node, ...props }) => {
+    const dir = dirOf(props.children)
+    // Persian lists count ۱، ۲، ۳ (CSS counter style "persian")
+    return <ol dir={dir} className="my-2 list-decimal ps-6" style={dir === 'rtl' ? { listStyleType: 'persian' } : undefined} {...props} />
+  },
+  h1: ({ node, ...props }) => <h3 dir={dirOf(props.children)} className="mt-4 mb-2 text-lg font-semibold" {...props} />,
+  h2: ({ node, ...props }) => <h3 dir={dirOf(props.children)} className="mt-4 mb-2 text-base font-semibold" {...props} />,
+  h3: ({ node, ...props }) => <h4 dir={dirOf(props.children)} className="mt-3 mb-1.5 font-semibold" {...props} />,
+  blockquote: ({ node, ...props }) => (
+    <blockquote dir={dirOf(props.children)} className="my-2 border-s-4 border-slate-200 ps-3 text-slate-600" {...props} />
+  ),
   a: (props) => <a className="text-blue-600 underline" target="_blank" rel="noreferrer" {...props} />,
-  table: (props) => (
+  table: ({ node, ...props }) => (
     <div className="my-2 overflow-x-auto">
-      <table dir="auto" className="min-w-full border-collapse text-sm" {...props} />
+      <table dir={dirOf(props.children)} className="min-w-full border-collapse text-sm" {...props} />
     </div>
   ),
   th: (props) => <th className="border border-slate-200 bg-slate-50 px-2 py-1 text-start font-medium" {...props} />,
@@ -126,10 +155,19 @@ const MD = {
   pre: ({ children }) => <>{children}</>,
 }
 
+// Persian/Arabic-Indic digits -> ASCII, only for a list number at the start of a
+// line ("۱. " or "۲) "): Markdown recognises ordered lists by ASCII digits only.
+const LOCAL_DIGIT = /[۰-۹٠-٩]/g
+const toAscii = (d) => String((d.charCodeAt(0) - (d >= '۰' ? 0x06f0 : 0x0660)))
+function normalizeLists(text) {
+  return text.replace(/^(\s*)([۰-۹٠-٩]+)([.)])(?=\s)/gm, (m, sp, num, mark) => sp + num.replace(LOCAL_DIGIT, toAscii) + mark)
+}
+
 function Markdown({ text }) {
   return (
-    <ReactMarkdown remarkPlugins={[remarkGfm]} components={MD}>
-      {text}
+    // remark-breaks: a single newline is a line break, as people expect in a chat
+    <ReactMarkdown remarkPlugins={[remarkGfm, remarkBreaks]} components={MD}>
+      {normalizeLists(text)}
     </ReactMarkdown>
   )
 }
@@ -189,7 +227,7 @@ function ThinkingBlock({ text, live }) {
       </button>
       {show && (
         <div
-          dir="auto"
+          dir={textDir(text)}
           className="max-h-64 overflow-auto border-t border-amber-200 px-3 py-2 text-[13px] leading-6 whitespace-pre-wrap text-slate-600"
         >
           {text}
@@ -203,7 +241,7 @@ function UserMessage({ m }) {
   return (
     <div className="flex justify-end">
       <div
-        dir="auto"
+        dir={textDir(m.content)}
         className="max-w-[85%] rounded-2xl rounded-ee-md bg-blue-600 px-4 py-2.5 leading-7 whitespace-pre-wrap text-white"
       >
         {m.content}
