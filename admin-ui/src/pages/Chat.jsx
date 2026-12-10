@@ -70,6 +70,7 @@ const MENU = 'M3.75 6.75h16.5M3.75 12h16.5m-16.5 5.25h16.5'
 const GEAR = 'M10.5 6h9.75M10.5 6a1.5 1.5 0 1 1-3 0m3 0a1.5 1.5 0 1 0-3 0M3.75 6H7.5m3 12h9.75m-9.75 0a1.5 1.5 0 0 1-3 0m3 0a1.5 1.5 0 0 0-3 0m-3.75 0H7.5m9-6h3.75m-3.75 0a1.5 1.5 0 0 1-3 0m3 0a1.5 1.5 0 0 0-3 0m-9.75 0h9.75'
 const BULB = 'M12 18v-5.25m0 0a6.01 6.01 0 0 0 1.5-.189m-1.5.189a6.01 6.01 0 0 1-1.5-.189m3.75 7.478a12.06 12.06 0 0 1-4.5 0m3.75 2.383a14.406 14.406 0 0 1-3 0M14.25 18v-.192c0-.983.658-1.823 1.508-2.316a7.5 7.5 0 1 0-7.517 0c.85.493 1.509 1.333 1.509 2.316V18'
 const CHECK = 'm4.5 12.75 6 6 9-13.5'
+const PENCIL = 'm16.862 4.487 1.687-1.688a1.875 1.875 0 1 1 2.652 2.652L10.582 16.07a4.5 4.5 0 0 1-1.897 1.13L6 18l.8-2.685a4.5 4.5 0 0 1 1.13-1.897l8.932-8.931Zm0 0L19.5 7.125M18 14v4.75A2.25 2.25 0 0 1 15.75 21H5.25A2.25 2.25 0 0 1 3 18.75V8.25A2.25 2.25 0 0 1 5.25 6H10'
 const WRENCH = 'M11.42 15.17 17.25 21A2.652 2.652 0 0 0 21 17.25l-5.877-5.877M11.42 15.17l2.496-3.03c.317-.384.74-.626 1.208-.766M11.42 15.17l-4.655 5.653a2.548 2.548 0 1 1-3.586-3.586l6.837-5.63m5.108-.233c.55-.164 1.163-.188 1.743-.14a4.5 4.5 0 0 0 4.486-6.336l-3.276 3.277a3.004 3.004 0 0 1-2.25-2.25l3.276-3.276a4.5 4.5 0 0 0-6.336 4.486c.091 1.076-.071 2.264-.904 2.95l-.102.085m-1.745 1.437L5.909 7.5H4.5L2.25 3.75l1.5-1.5L7.5 4.5v1.409l4.26 4.26m-1.745 1.437 1.745-1.437m6.615 8.206L15.75 15.75M4.867 19.125h.008v.008h-.008v-.008Z'
 
 // ── Markdown with per-block text direction ──
@@ -237,9 +238,81 @@ function ThinkingBlock({ text, live }) {
   )
 }
 
-function UserMessage({ m }) {
+/** The title the server gives a new conversation from its first message (admin_chat.TITLE_CHARS). */
+function autoTitle(text) {
+  const t = text.split(/\s+/).filter(Boolean).join(' ')
+  return t.length > 60 ? `${t.slice(0, 60)}…` : t
+}
+
+/** A message of yours. Editing it deletes it and everything after, then sends the new text. */
+function UserMessage({ m, onEdit }) {
+  const [editing, setEditing] = useState(false)
+  const [text, setText] = useState(m.content)
+  const ref = useRef(null)
+
+  useEffect(() => {
+    if (!editing || !ref.current) return
+    const el = ref.current
+    el.focus()
+    el.setSelectionRange(el.value.length, el.value.length)
+    el.style.height = 'auto'
+    el.style.height = `${Math.min(el.scrollHeight + 2, 320)}px`
+  }, [editing, text])
+
+  const submit = () => {
+    const t = text.trim()
+    if (!t) return
+    setEditing(false)
+    if (t !== m.content) onEdit(t)
+  }
+
+  if (editing) {
+    return (
+      <div className="flex justify-end">
+        <div className="w-full max-w-[85%] rounded-2xl border border-blue-300 bg-white p-2 shadow-sm">
+          <textarea
+            ref={ref}
+            dir={textDir(text)}
+            value={text}
+            onChange={(e) => setText(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
+                e.preventDefault()
+                submit()
+              }
+              if (e.key === 'Escape') setEditing(false)
+            }}
+            className="block w-full resize-none bg-transparent px-2 py-1 leading-7 text-slate-900 focus:outline-none"
+          />
+          <div className="mt-1 flex items-center justify-end gap-2 text-xs" dir="ltr">
+            <span className="me-auto ps-2 text-slate-400">Later messages are replaced</span>
+            <button type="button" onClick={() => setEditing(false)} className="rounded-lg px-3 py-1.5 text-slate-600 hover:bg-slate-100">
+              Cancel
+            </button>
+            <button type="button" onClick={submit} className="rounded-lg bg-blue-600 px-3 py-1.5 font-medium text-white hover:bg-blue-700">
+              Send
+            </button>
+          </div>
+        </div>
+      </div>
+    )
+  }
+
   return (
-    <div className="flex justify-end">
+    <div className="group flex items-start justify-end gap-1.5">
+      {onEdit && (
+        <button
+          type="button"
+          title="Edit and resend"
+          onClick={() => {
+            setText(m.content)
+            setEditing(true)
+          }}
+          className="mt-2.5 rounded p-1 text-slate-400 opacity-0 group-hover:opacity-100 hover:bg-slate-100 hover:text-slate-600 focus:opacity-100"
+        >
+          <Svg d={PENCIL} className="h-3.5 w-3.5" />
+        </button>
+      )}
       <div
         dir={textDir(m.content)}
         className="max-w-[85%] rounded-2xl rounded-ee-md bg-blue-600 px-4 py-2.5 leading-7 whitespace-pre-wrap text-white"
@@ -576,6 +649,24 @@ export default function Chat({ fullscreen = false, onLogout }) {
 
   const stop = () => abortRef.current?.abort()
 
+  // Edit an earlier message: drop it and everything after it, then send the new text
+  const editMessage = async (m, text) => {
+    if (busy || !conv) return
+    try {
+      // Editing the first message: if the title is still the automatic one, let the
+      // server title the conversation from the new text (a title you typed is kept).
+      const first = conv.messages.find((x) => x.role === 'user')
+      if (first?.id === m.id && conv.title === autoTitle(m.content)) {
+        await api.updateConversation(conv.id, { title: 'New chat' })
+      }
+      await api.deleteMessagesFrom(conv.id, m.id)
+      setConv((c) => ({ ...c, messages: c.messages.filter((x) => typeof x.id !== 'number' || x.id < m.id) }))
+      run({ content: text })
+    } catch (e) {
+      toast.error(e.message)
+    }
+  }
+
   const regenerate = async () => {
     const msgs = conv?.messages ?? []
     const last = msgs[msgs.length - 1]
@@ -803,7 +894,11 @@ export default function Chat({ fullscreen = false, onLogout }) {
             )}
             {messages.map((m, i) =>
               m.role === 'user' ? (
-                <UserMessage key={m.id} m={m} />
+                <UserMessage
+                  key={m.id}
+                  m={m}
+                  onEdit={!busy && typeof m.id === 'number' ? (text) => editMessage(m, text) : null}
+                />
               ) : (
                 <AssistantMessage
                   key={m.id}

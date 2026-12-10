@@ -46,7 +46,7 @@ log = logging.getLogger("llm-proxy")
 BUDGET_MSG = ("You have used all tool call budget. Provide your final answer "
               "now based on the information gathered so far.")
 
-app = FastAPI(title="llm-proxy", version="0.5.2")
+app = FastAPI(title="llm-proxy", version="0.5.3")
 
 
 class UpstreamError(Exception):
