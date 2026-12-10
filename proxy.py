@@ -46,7 +46,7 @@ log = logging.getLogger("llm-proxy")
 BUDGET_MSG = ("You have used all tool call budget. Provide your final answer "
               "now based on the information gathered so far.")
 
-app = FastAPI(title="llm-proxy", version="0.5.1")
+app = FastAPI(title="llm-proxy", version="0.5.2")
 
 
 class UpstreamError(Exception):
@@ -333,6 +333,7 @@ def stream_turns(body: dict, chain: list[Model], rec: Rec):
                     acc: dict[int, dict] = {}   # index -> accumulated tool call
                     held: list[str] = []        # raw tool-call chunks, flushed only for client tools
                     sent_any = False
+                    turn_usage = None           # last usage report of this turn
                     t0 = time.monotonic()
                     rec.served_by(model)
                     try:
@@ -364,13 +365,12 @@ def stream_turns(body: dict, chain: list[Model], rec: Rec):
                                     chunk["model"] = model.alias
                                     choices = chunk.get("choices") or []
                                     if chunk.get("usage"):
-                                        rec.add_usage(chunk["usage"])
+                                        # Some providers (Gemini) repeat a running total in many
+                                        # chunks: keep the turn's last report and count it once.
+                                        # The client gets one usage chunk at the very end.
+                                        turn_usage = chunk.pop("usage")
                                         if not choices:     # usage-only chunk
-                                            if client_wants_usage:
-                                                yield sse(chunk)
                                             continue
-                                        if not client_wants_usage:
-                                            chunk.pop("usage")
                                     delta = (choices[0].get("delta") or {}) if choices else {}
                                     finish = choices[0].get("finish_reason") if choices else None
 
@@ -393,6 +393,7 @@ def stream_turns(body: dict, chain: list[Model], rec: Rec):
                                         rec.first_token()
                                     sent_any = True
                                     yield sse(chunk)
+                        rec.add_usage(turn_usage)
                         health.ok(model.provider.name, model.alias,
                                   int((time.monotonic() - t0) * 1000))
                         break                   # this turn is done
@@ -445,6 +446,10 @@ def stream_turns(body: dict, chain: list[Model], rec: Rec):
 
             if rec.d["status"] != "error":
                 rec.d.pop("error", None)        # errors that a fallback recovered from
+            if client_wants_usage:              # OpenAI style: one usage chunk, totals of all turns
+                p, c = rec.d["prompt_tokens"], rec.d["completion_tokens"]
+                yield sse({"object": "chat.completion.chunk", "model": chain[0].alias, "choices": [],
+                           "usage": {"prompt_tokens": p, "completion_tokens": c, "total_tokens": p + c}})
             yield "data: [DONE]\n\n"
         finally:
             rec.save()

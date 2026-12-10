@@ -174,9 +174,7 @@ async def send(conv_id: int, body: SendBody, request: Request):
                 else:
                     model = chunk.get("model") or model
                     if chunk.get("usage"):
-                        for k, v in chunk["usage"].items():
-                            if isinstance(v, int):
-                                usage[k] = usage.get(k, 0) + v
+                        usage = dict(chunk["usage"])    # the proxy sends one total at the end
                     for ch in chunk.get("choices") or []:
                         delta = ch.get("delta") or {}
                         if delta.get("content"):

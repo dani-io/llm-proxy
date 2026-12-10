@@ -6,7 +6,7 @@ import '@fontsource-variable/vazirmatn'
 import { api } from '../lib/api'
 import { AUTH_REQUIRED_EVENT, getApiUrl } from '../lib/settings'
 import { copyText } from '../lib/clipboard'
-import { formatCompact, formatRelative } from '../lib/format'
+import { formatCompact, formatNumber, formatRelative } from '../lib/format'
 import { useToast } from '../components/toast-context'
 import { ConfirmDialog } from '../components/ConfirmDialog'
 import { Spinner } from '../components/ui'
@@ -281,7 +281,11 @@ function AssistantMessage({ m, streaming, onRegenerate }) {
       {!streaming && (
         <div className="mt-1 flex items-center gap-1 text-[11px] text-slate-400 opacity-70 group-hover:opacity-100" dir="ltr">
           {m.model && <span className="font-mono">{m.model}</span>}
-          {tokens > 0 && <span>· {formatCompact(tokens)} tokens</span>}
+          {tokens > 0 && (
+            <span title={`in ${formatNumber(m.prompt_tokens || 0)} · out ${formatNumber(m.completion_tokens || 0)}`} className="cursor-help">
+              · {formatCompact(tokens)} tokens
+            </span>
+          )}
           {m.content && (
             <button
               type="button"
@@ -834,7 +838,7 @@ export default function Chat({ fullscreen = false, onLogout }) {
                   <select
                     value={model}
                     onChange={(e) => setModel(e.target.value)}
-                    className="h-8 max-w-48 rounded-lg border-0 bg-slate-100 px-2 font-mono text-xs text-slate-700 hover:bg-slate-200 focus:ring-2 focus:ring-blue-200 focus:outline-none"
+                    className="h-8 max-w-56 rounded-lg border-0 bg-slate-100 px-2 font-mono text-xs text-slate-700 hover:bg-slate-200 focus:ring-2 focus:ring-blue-200 focus:outline-none"
                     aria-label="Model"
                     title={modelInfo?.description || 'Model'}
                   >
@@ -843,7 +847,7 @@ export default function Chat({ fullscreen = false, onLogout }) {
                       return (
                         <option key={m} value={m}>
                           {m}
-                          {info?.external ? ' ↗ external' : ''}
+                          {info?.external ? ' ↗' : ''}
                         </option>
                       )
                     })}
