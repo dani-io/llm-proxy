@@ -2,6 +2,7 @@
 from tools._http import ToolHTTPError, get_json
 
 SUMMARY = "Weather now + forecast for a place (Open-Meteo)"
+HINT = "For weather questions call weather (place name in English)."
 
 GEOCODE = "https://geocoding-api.open-meteo.com/v1/search"
 FORECAST = "https://api.open-meteo.com/v1/forecast"

@@ -3,6 +3,7 @@ import httpx
 from config import SEARXNG_URL, SEARCH_MAX_RESULTS
 
 SUMMARY = "Web search through the self-hosted SearXNG"
+HINT = "For current events, prices or anything you are not sure of, call web_search instead of guessing."
 
 
 TOOL_SCHEMA = {

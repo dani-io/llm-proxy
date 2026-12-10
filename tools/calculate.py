@@ -9,16 +9,19 @@ import operator
 import re
 
 SUMMARY = "Exact arithmetic: + − × ÷, powers, %, sqrt, log, trig…"
+HINT = ("Never do arithmetic in your head: for any calculation with numbers of more than one digit, "
+        "call calculate and use its result exactly.")
 
 TOOL_SCHEMA = {
     "type": "function",
     "function": {
         "name": "calculate",
         "description": (
-            "Evaluate a math expression exactly. Use it for any arithmetic beyond the "
-            "trivial (sums of several numbers, multiplication, division, percentages, "
-            "powers, roots, logs) instead of computing in your head. Percentages: write "
-            "'15% of 240' as 240*15/100."
+            "Evaluate a math expression exactly. ALWAYS call this for any calculation with "
+            "multi-digit numbers (addition, multiplication, division, percentages, powers, "
+            "roots, logs) — never compute in your head, small mistakes are likely. Write the "
+            "whole expression in one call, e.g. 1250000*3+480000. Percentages: '15% of 240' "
+            "is 240*15/100. Use the returned number exactly."
         ),
         "parameters": {
             "type": "object",

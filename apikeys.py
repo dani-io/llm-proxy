@@ -107,6 +107,7 @@ class Caller:
     name: str
     models: frozenset | None        # None = every model
     tools: frozenset | None         # server tools; None = every tool
+    tool_hints: bool                # add the tool-use / language system message
     daily_tokens: int | None
     monthly_tokens: int | None
 
@@ -148,7 +149,7 @@ def authenticate(request) -> Caller:
     models = parse_models(row["models"])
     tools = parse_models(row["allowed_tools"])
     return Caller(row["id"], row["name"], None if models is None else frozenset(models),
-                  None if tools is None else frozenset(tools),
+                  None if tools is None else frozenset(tools), bool(row["tool_hints"]),
                   row["daily_tokens"], row["monthly_tokens"])
 
 

@@ -4,6 +4,7 @@ from urllib.parse import quote
 from tools._http import ToolHTTPError, get_json
 
 SUMMARY = "Wikipedia search + summary, English or Persian"
+HINT = "For encyclopedic facts call wikipedia; use lang 'fa' when the user writes in Persian."
 
 LANGS = ("en", "fa")
 
@@ -21,7 +22,7 @@ TOOL_SCHEMA = {
             "properties": {
                 "query": {"type": "string", "description": "What to look up, e.g. 'Persepolis' or 'تخت جمشید'."},
                 "lang": {"type": "string", "enum": list(LANGS),
-                         "description": "Wikipedia language: 'en' (default) or 'fa' (Persian)."},
+                         "description": "Wikipedia language: 'en' or 'fa' (Persian). Default: 'fa' for a query in Persian script, else 'en'."},
             },
             "required": ["query"],
         },
@@ -29,11 +30,16 @@ TOOL_SCHEMA = {
 }
 
 
-async def execute(query: str, lang: str = "en") -> str:
+def _is_persian(text: str) -> bool:
+    return any("\u0600" <= c <= "\u06ff" or "\ufb50" <= c <= "\ufeff" for c in text)
+
+
+async def execute(query: str, lang: str | None = None) -> str:
     q = (query or "").strip()
     if not q:
         return "Error: give something to look up."
-    lang = lang if lang in LANGS else "en"
+    if lang not in LANGS:
+        lang = "fa" if _is_persian(q) else "en"
     base = f"https://{lang}.wikipedia.org"
     try:
         found = await get_json(f"{base}/w/rest.php/v1/search/page", {"q": q, "limit": 5})

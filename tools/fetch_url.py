@@ -17,6 +17,7 @@ import trafilatura
 from config import FETCH_TIMEOUT
 
 SUMMARY = "Read a public web page or PDF as clean text (LAN addresses blocked)"
+HINT = "To read a page or PDF the user links to, call fetch_url with that exact URL."
 
 TOOL_SCHEMA = {
     "type": "function",

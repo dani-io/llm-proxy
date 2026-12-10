@@ -148,6 +148,7 @@ const EMPTY_FORM = {
   models: [],
   toolMode: 'none', // none | some | all
   tools: [],
+  toolHints: true,
   daily: '',
   monthly: '',
   expires: '',
@@ -161,6 +162,7 @@ function formFromKey(key) {
     models: key.models ?? [],
     toolMode: key.tools === null ? 'all' : key.tools.length ? 'some' : 'none',
     tools: key.tools ?? [],
+    toolHints: key.tool_hints,
     daily: tokensInput(key.daily_tokens),
     monthly: tokensInput(key.monthly_tokens),
     expires: toDateInput(key.expires_at),
@@ -330,6 +332,24 @@ function KeyForm({ form, setForm, models, tools }) {
               : 'Offer only what the project needs: each tool adds tokens to every request and can confuse small models.'}{' '}
           The project's own tools always pass through.
         </p>
+        {form.toolMode !== 'none' && (
+          <label className="mt-3 flex cursor-pointer items-start gap-2.5 rounded-lg border border-slate-200 px-3 py-2 text-sm hover:bg-slate-50">
+            <input
+              type="checkbox"
+              checked={form.toolHints}
+              onChange={(e) => set({ toolHints: e.target.checked })}
+              className="mt-0.5 h-4 w-4 rounded border-slate-300 text-blue-600"
+            />
+            <span>
+              <span className="font-medium text-slate-900">Tool hints</span>
+              <span className="block text-xs text-slate-500">
+                Add a short system message telling the model when to use each tool (e.g. never do arithmetic in
+                its head) and to answer in the user's language. Small local models follow it far better than the
+                tool descriptions alone; costs up to ~200 tokens per request.
+              </span>
+            </span>
+          </label>
+        )}
       </div>
 
       <div className="grid gap-4 sm:grid-cols-2">
@@ -413,6 +433,7 @@ function formToBody(form, isNew) {
   const tools = form.toolMode === 'all' ? null : form.toolMode === 'none' ? [] : form.tools
   const body = {
     name: form.name.trim(),
+    tool_hints: form.toolHints,
     note: form.note.trim() || null,
   }
   if (isNew) {

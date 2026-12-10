@@ -30,7 +30,7 @@ import config
 import health
 from providers import Model, get_registry
 from stats import store
-from tools import TOOLS
+from tools import TOOLS, hint_text
 
 
 logging.basicConfig(
@@ -149,6 +149,24 @@ def merge_tools(model: Model, client_tools: list,
     server = [t["schema"] for name, t in TOOLS.items()
               if (allowed is None or name in allowed) and name not in client_names]
     return client_tools + server, {_tool_name(t) for t in server}
+
+
+def add_system_hint(messages: list, text: str) -> list:
+    """Append `text` to the leading system message, or add one. Small local models
+    follow a short system note on when to use the tools far better than the tool
+    descriptions alone (one system message: some chat templates allow no more)."""
+    msgs = list(messages)
+    if msgs and isinstance(msgs[0], dict) and msgs[0].get("role") in ("system", "developer"):
+        first = dict(msgs[0])
+        content = first.get("content")
+        if isinstance(content, list):
+            first["content"] = content + [{"type": "text", "text": "\n\n" + text}]
+        else:
+            first["content"] = f"{content}\n\n{text}" if content else text
+        msgs[0] = first
+    else:
+        msgs.insert(0, {"role": "system", "content": text})
+    return msgs
 
 
 def build_payload(model: Model, body: dict, messages: list, tools: list, stream: bool) -> dict:
@@ -427,6 +445,9 @@ async def chat_completions(request: Request):
     chain = [m for m in reg.fallback_chain(model) if caller.allows(m.alias)]
     rec = Rec(body.get("model"), body.get("stream"), apikeys.client_ip(request),
               key_id=caller.id, allowed_tools=caller.tools)
+    tool_names = [n for n in TOOLS if caller.allows_tool(n)]
+    if caller.tool_hints and tool_names and any(m.tools for m in chain):
+        body["messages"] = add_system_hint(body.get("messages") or [], hint_text(tool_names))
 
     if body.get("stream"):
         return await handle_stream(body, chain, rec)

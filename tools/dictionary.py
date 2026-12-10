@@ -4,6 +4,7 @@ from urllib.parse import quote
 from tools._http import ToolHTTPError, get_json
 
 SUMMARY = "English dictionary: meanings, pronunciation, examples, synonyms"
+HINT = "To explain an English word, call dictionary and pick the sense that fits the context."
 
 API = "https://api.dictionaryapi.dev/api/v2/entries/en/"
 MAX_DEFS_PER_POS = 3

@@ -59,6 +59,7 @@ CREATE TABLE IF NOT EXISTS api_keys (
     models         TEXT,                    -- JSON list of aliases; NULL = every model
     tools          INTEGER NOT NULL DEFAULT 1,   -- legacy on/off, replaced by allowed_tools
     allowed_tools  TEXT,                    -- JSON list of server tools; NULL = every tool
+    tool_hints     INTEGER NOT NULL DEFAULT 1,   -- add a system message on tool use + language
     daily_tokens   INTEGER,                 -- NULL = no limit (Tehran day)
     monthly_tokens INTEGER,                 -- NULL = no limit (last 30 Tehran days)
     expires_at     REAL,
@@ -75,7 +76,7 @@ COLUMNS = ("ts", "requested", "model", "provider", "stream", "status", "fallback
            "latency_ms", "ttft_ms", "prompt_tokens", "completion_tokens", "turns",
            "tool_calls", "tools", "error", "client", "source", "key_id")
 
-KEY_FIELDS = ("name", "models", "allowed_tools", "daily_tokens", "monthly_tokens",
+KEY_FIELDS = ("name", "models", "allowed_tools", "tool_hints", "daily_tokens", "monthly_tokens",
               "expires_at", "active", "note")
 
 
@@ -101,6 +102,8 @@ class Store:
             # on/off -> list: a key with server tools off gets an empty list; on stays NULL (= all)
             self.db.execute("ALTER TABLE api_keys ADD COLUMN allowed_tools TEXT")
             self.db.execute("UPDATE api_keys SET allowed_tools = '[]' WHERE tools = 0")
+        if "tool_hints" not in cols:
+            self.db.execute("ALTER TABLE api_keys ADD COLUMN tool_hints INTEGER NOT NULL DEFAULT 1")
 
     # ── writes ──────────────────────────────────────────────
     def log_request(self, rec: dict) -> None:
@@ -186,6 +189,7 @@ class Store:
         now = time.time()
         f = {k: fields.get(k) for k in KEY_FIELDS}
         f["active"] = 1 if f["active"] is None else int(bool(f["active"]))
+        f["tool_hints"] = 1 if f["tool_hints"] is None else int(bool(f["tool_hints"]))
         with self.lock:
             cur = self.db.execute(
                 f"""INSERT INTO api_keys ({','.join(KEY_FIELDS)}, prefix, key_hash, created_at, updated_at)
@@ -208,8 +212,9 @@ class Store:
     def update_key(self, key_id: int, fields: dict) -> dict | None:
         sets = {k: v for k, v in fields.items() if k in KEY_FIELDS}
         if sets:
-            if "active" in sets:
-                sets["active"] = int(bool(sets["active"]))
+            for b in ("active", "tool_hints"):
+                if b in sets:
+                    sets[b] = int(bool(sets[b]))
             with self.lock:
                 self.db.execute(
                     f"UPDATE api_keys SET {', '.join(f'{k} = ?' for k in sets)}, updated_at = ? WHERE id = ?",

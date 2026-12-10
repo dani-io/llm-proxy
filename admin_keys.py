@@ -19,6 +19,7 @@ class KeyBody(BaseModel):
     name: str = Field(min_length=1, max_length=40)
     models: list[str] | None = None          # None = every model
     tools: list[str] | None = None           # server tools; None = every tool, [] = none
+    tool_hints: bool = True                  # system message: when to use tools + answer language
     daily_tokens: int | None = Field(default=None, ge=1)
     monthly_tokens: int | None = Field(default=None, ge=1)
     expires_at: float | None = None
@@ -39,6 +40,7 @@ class KeyPatch(BaseModel):
     all_models: bool | None = None           # true -> models = None (every model)
     tools: list[str] | None = None
     all_tools: bool | None = None            # true -> tools = None (every tool)
+    tool_hints: bool | None = None
     daily_tokens: int | None = Field(default=None, ge=0)     # 0 = remove the limit
     monthly_tokens: int | None = Field(default=None, ge=0)
     expires_at: float | None = Field(default=None, ge=0)     # 0 = never expires
@@ -90,6 +92,7 @@ def _public(row: dict, usage: dict | None = None, by_model: list | None = None) 
         "models": models,                               # None = every model
         "missing_models": sorted(set(models or []) - active_models),
         "tools": apikeys.parse_models(row["allowed_tools"]),   # None = every tool
+        "tool_hints": bool(row["tool_hints"]),
         "daily_tokens": row["daily_tokens"],
         "monthly_tokens": row["monthly_tokens"],
         "expires_at": row["expires_at"],
@@ -145,6 +148,7 @@ async def create_key(body: KeyBody):
         row = store().create_key({
             "name": body.name, "models": apikeys.dump_models(models),
             "allowed_tools": apikeys.dump_models(_check_tools(body.tools)),
+            "tool_hints": body.tool_hints,
             "daily_tokens": body.daily_tokens, "monthly_tokens": body.monthly_tokens,
             "expires_at": body.expires_at, "active": True,
             "note": (body.note or "").strip() or None,
@@ -175,8 +179,9 @@ async def update_key(key_id: int, body: KeyPatch):
         fields["allowed_tools"] = None
     elif "tools" in data and data["tools"] is not None:
         fields["allowed_tools"] = apikeys.dump_models(_check_tools(data["tools"]))
-    if data.get("active") is not None:
-        fields["active"] = data["active"]
+    for k in ("active", "tool_hints"):
+        if data.get(k) is not None:
+            fields[k] = data[k]
     if "note" in data:
         fields["note"] = (data["note"] or "").strip() or None
     try:

@@ -7,6 +7,7 @@ import jdatetime
 import config
 
 SUMMARY = "Current date and time (Tehran by default), Jalali and Gregorian"
+HINT = "You do not know today's date or the time: call get_datetime whenever they matter."
 
 TOOL_SCHEMA = {
     "type": "function",

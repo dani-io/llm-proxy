@@ -38,7 +38,18 @@ OpenAI-compatible API, with server-side tool calling.
 
 Every tool's schema is sent with every request of a key that may use it, which
 costs tokens and can confuse small models — give a key only the tools its
-project needs. A tool lives in `tools/<name>.py` (`TOOL_SCHEMA`, `SUMMARY`,
+project needs.
+
+**Tool hints** (per key, on by default): when a request is offered server
+tools, the proxy adds a short system message — one line per offered tool on
+when to use it (e.g. never do arithmetic in its head: call `calculate`) and one
+asking the model to answer in the user's language. It is appended to the
+client's own system message if there is one. Small local models follow this far
+better than the tool descriptions alone; it costs up to ~200 tokens per request.
+Each tool's line is its `HINT`.
+
+`wikipedia` searches Persian Wikipedia when the query is in Persian script and
+the model gave no `lang`. A tool lives in `tools/<name>.py` (`TOOL_SCHEMA`, `SUMMARY`,
 async `execute`) and is registered in `tools/__init__.py`.
 
 `fetch_url` only fetches public addresses: private, loopback, link-local and
