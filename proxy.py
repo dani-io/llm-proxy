@@ -46,7 +46,7 @@ log = logging.getLogger("llm-proxy")
 BUDGET_MSG = ("You have used all tool call budget. Provide your final answer "
               "now based on the information gathered so far.")
 
-app = FastAPI(title="llm-proxy", version="0.5.4")
+app = FastAPI(title="llm-proxy", version="0.5.5")
 
 
 class UpstreamError(Exception):
@@ -123,6 +123,12 @@ def model_info(m: Model, default: str) -> dict:
 
 @app.exception_handler(apikeys.ApiError)
 async def _api_error(request: Request, e: apikeys.ApiError):
+    if e.status in (401, 403):
+        # Who was turned away: real client IP (X-Forwarded-For), host and user
+        # agent. The key itself is never logged.
+        log.warning("denied %s %s %s: ip=%s host=%s ua=%r", e.status, request.method,
+                    request.url.path, apikeys.client_ip(request),
+                    request.headers.get("host"), request.headers.get("user-agent", "")[:120])
     return JSONResponse(e.body(), status_code=e.status, headers=e.headers)
 
 
