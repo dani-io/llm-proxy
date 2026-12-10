@@ -29,11 +29,23 @@ class ConvBody(BaseModel):
     system_prompt: str | None = Field(default=None, max_length=20000)
 
 
+# Reasoning levels as llama-server's own web UI has them: a token budget for the
+# model's thinking per request (llama.cpp only — dropped for external models).
+REASONING = {
+    "off": {"reasoning_budget_tokens": 0, "chat_template_kwargs": {"enable_thinking": False}},
+    "low": {"reasoning_budget_tokens": 512},
+    "medium": {"reasoning_budget_tokens": 2048},
+    "high": {"reasoning_budget_tokens": 8192},
+    "max": {"reasoning_budget_tokens": -1},
+}
+
+
 class SendBody(BaseModel):
     content: str = Field(default="", max_length=200_000)
     key_id: int
     model: str | None = None
     regenerate: bool = False        # answer the history again, without a new user message
+    reasoning: str | None = None    # default (server setting) | off | low | medium | high | max
 
 
 def _conv(conv_id: int) -> dict:
@@ -121,7 +133,7 @@ async def send(conv_id: int, body: SendBody, request: Request):
                            touch=False)
 
     req = {"model": body.model, "messages": _history(conv, history), "stream": True,
-           "stream_options": {"include_usage": True}}
+           "stream_options": {"include_usage": True}, **REASONING.get(body.reasoning or "", {})}
     try:
         chain, rec = proxy.prepare(caller, req, apikeys.client_ip(request), source="chat")
     except apikeys.ApiError as e:
@@ -131,7 +143,8 @@ async def send(conv_id: int, body: SendBody, request: Request):
 
     async def gen():
         inner = proxy.stream_turns(req, chain, rec)
-        content, tools, usage, model, error, saved = [], {}, {}, chain[0].alias, None, False
+        content, reasoning, tools, usage = [], [], {}, {}
+        model, error, saved = chain[0].alias, None, False
 
         def save(stopped=False):
             nonlocal saved
@@ -141,7 +154,7 @@ async def send(conv_id: int, body: SendBody, request: Request):
             err = error or ("stopped" if stopped else None)
             return chats().add_message(
                 conv_id, "assistant", "".join(content), model=model,
-                tools=list(tools.values()) or None, error=err,
+                tools=list(tools.values()) or None, error=err, reasoning="".join(reasoning),
                 prompt_tokens=usage.get("prompt_tokens"), completion_tokens=usage.get("completion_tokens"))
 
         try:
@@ -165,9 +178,12 @@ async def send(conv_id: int, body: SendBody, request: Request):
                             if isinstance(v, int):
                                 usage[k] = usage.get(k, 0) + v
                     for ch in chunk.get("choices") or []:
-                        piece = (ch.get("delta") or {}).get("content")
-                        if piece:
-                            content.append(piece)
+                        delta = ch.get("delta") or {}
+                        if delta.get("content"):
+                            content.append(delta["content"])
+                        thought = delta.get("reasoning_content") or delta.get("reasoning")
+                        if thought:
+                            reasoning.append(thought)
                 yield line
             msg = save()
             yield proxy.sse({"llmproxy_saved": msg})

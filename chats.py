@@ -30,6 +30,7 @@ CREATE TABLE IF NOT EXISTS messages (
     model             TEXT,              -- alias that answered (assistant)
     tools             TEXT,              -- JSON list of server tool calls with results
     error             TEXT,
+    reasoning         TEXT,              -- the model's thinking, if it streamed any
     prompt_tokens     INTEGER,
     completion_tokens INTEGER,
     created_at        REAL    NOT NULL
@@ -48,6 +49,9 @@ class ChatStore:
         self.db.execute("PRAGMA journal_mode=WAL")
         self.db.execute("PRAGMA foreign_keys=ON")
         self.db.executescript(SCHEMA)
+        cols = {r["name"] for r in self.db.execute("PRAGMA table_info(messages)")}
+        if "reasoning" not in cols:
+            self.db.execute("ALTER TABLE messages ADD COLUMN reasoning TEXT")
 
     def _all(self, sql, args=()):
         with self.lock:
@@ -98,12 +102,12 @@ class ChatStore:
         tools = extra.get("tools")
         with self.lock:
             cur = self.db.execute(
-                """INSERT INTO messages (conversation_id, role, content, model, tools, error,
+                """INSERT INTO messages (conversation_id, role, content, model, tools, error, reasoning,
                                          prompt_tokens, completion_tokens, created_at)
-                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
                 (conv_id, role, content, extra.get("model"), json.dumps(tools) if tools else None,
-                 extra.get("error"), extra.get("prompt_tokens"), extra.get("completion_tokens"),
-                 time.time()))
+                 extra.get("error"), extra.get("reasoning") or None,
+                 extra.get("prompt_tokens"), extra.get("completion_tokens"), time.time()))
             mid = cur.lastrowid
         return next(m for m in self.messages(conv_id) if m["id"] == mid)
 

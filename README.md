@@ -90,6 +90,13 @@ also sits in the panel's menu as **Chat**). It uses the admin login.
 - Markdown with per-paragraph text direction, so Persian and English mix
   correctly; Vazirmatn is bundled. Stop, regenerate, copy, rename, delete, and
   an optional system prompt per conversation.
+- **Reasoning** (local models only, 💡 in the composer): Default / Off / Low /
+  Medium / High / Max, like llama-server's own UI — sent as
+  `reasoning_budget_tokens` 0 / 512 / 2048 / 8192 / -1 (Off also sets
+  `chat_template_kwargs.enable_thinking: false`). The model's thinking
+  (`reasoning_content`) streams into a collapsible *Thinking* block and is saved
+  with the answer. The proxy never sends these two llama.cpp-only fields to an
+  external model, whoever the caller is.
 - **History is stored** in `data/chats.db` (separate from `stats.db`), only for
   the admin chat. Deleting a conversation deletes its messages.
 

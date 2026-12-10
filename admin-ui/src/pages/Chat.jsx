@@ -13,6 +13,31 @@ import { Spinner } from '../components/ui'
 const LAST_KEY = 'llmp-chat-key'
 const CHAT_FONT = { fontFamily: "'Vazirmatn Variable', Vazirmatn, ui-sans-serif, system-ui, sans-serif" }
 
+const REASONING_PREF = 'llmp-chat-reasoning'
+const REASONING_LEVELS = [
+  ['default', 'Default', 'Server setting'],
+  ['off', 'Off', 'No thinking'],
+  ['low', 'Low', 'Max 512 tokens'],
+  ['medium', 'Medium', 'Max 2,048 tokens'],
+  ['high', 'High', 'Max 8,192 tokens'],
+  ['max', 'Max', 'Unlimited'],
+]
+
+function loadPref(name, fallback) {
+  try {
+    return localStorage.getItem(name) ?? fallback
+  } catch {
+    return fallback
+  }
+}
+function savePref(name, value) {
+  try {
+    localStorage.setItem(name, value)
+  } catch {
+    /* private window */
+  }
+}
+
 function loadLastKey() {
   try {
     return Number(localStorage.getItem(LAST_KEY)) || null
@@ -42,6 +67,8 @@ const RETRY = 'M16.023 9.348h4.992v-.001M2.985 19.644v-4.992m0 0h4.992m-4.993 0 
 const TRASH = 'm14.74 9-.346 9m-4.788 0L9.26 9m9.968-3.21c.342.052.682.107 1.022.166m-1.022-.165L18.16 19.673a2.25 2.25 0 0 1-2.244 2.077H8.084a2.25 2.25 0 0 1-2.244-2.077L4.772 5.79m14.456 0a48.108 48.108 0 0 0-3.478-.397m-12 .562c.34-.059.68-.114 1.022-.165m0 0a48.11 48.11 0 0 1 3.478-.397m7.5 0v-.916c0-1.18-.91-2.164-2.09-2.201a51.964 51.964 0 0 0-3.32 0c-1.18.037-2.09 1.022-2.09 2.201v.916m7.5 0a48.667 48.667 0 0 0-7.5 0'
 const MENU = 'M3.75 6.75h16.5M3.75 12h16.5m-16.5 5.25h16.5'
 const GEAR = 'M10.5 6h9.75M10.5 6a1.5 1.5 0 1 1-3 0m3 0a1.5 1.5 0 1 0-3 0M3.75 6H7.5m3 12h9.75m-9.75 0a1.5 1.5 0 0 1-3 0m3 0a1.5 1.5 0 0 0-3 0m-3.75 0H7.5m9-6h3.75m-3.75 0a1.5 1.5 0 0 1-3 0m3 0a1.5 1.5 0 0 0-3 0m-9.75 0h9.75'
+const BULB = 'M12 18v-5.25m0 0a6.01 6.01 0 0 0 1.5-.189m-1.5.189a6.01 6.01 0 0 1-1.5-.189m3.75 7.478a12.06 12.06 0 0 1-4.5 0m3.75 2.383a14.406 14.406 0 0 1-3 0M14.25 18v-.192c0-.983.658-1.823 1.508-2.316a7.5 7.5 0 1 0-7.517 0c.85.493 1.509 1.333 1.509 2.316V18'
+const CHECK = 'm4.5 12.75 6 6 9-13.5'
 const WRENCH = 'M11.42 15.17 17.25 21A2.652 2.652 0 0 0 21 17.25l-5.877-5.877M11.42 15.17l2.496-3.03c.317-.384.74-.626 1.208-.766M11.42 15.17l-4.655 5.653a2.548 2.548 0 1 1-3.586-3.586l6.837-5.63m5.108-.233c.55-.164 1.163-.188 1.743-.14a4.5 4.5 0 0 0 4.486-6.336l-3.276 3.277a3.004 3.004 0 0 1-2.25-2.25l3.276-3.276a4.5 4.5 0 0 0-6.336 4.486c.091 1.076-.071 2.264-.904 2.95l-.102.085m-1.745 1.437L5.909 7.5H4.5L2.25 3.75l1.5-1.5L7.5 4.5v1.409l4.26 4.26m-1.745 1.437 1.745-1.437m6.615 8.206L15.75 15.75M4.867 19.125h.008v.008h-.008v-.008Z'
 
 // ── Markdown with per-block text direction ──
@@ -143,6 +170,35 @@ function ToolCard({ tool }) {
   )
 }
 
+function ThinkingBlock({ text, live }) {
+  const [open, setOpen] = useState(false)
+  const words = text.trim().split(/\s+/).length
+  const show = live || open
+  return (
+    <div className="my-1.5 rounded-lg border border-amber-200 bg-amber-50/50 text-sm">
+      <button
+        type="button"
+        onClick={() => setOpen((v) => !v)}
+        className="flex w-full items-center gap-2 px-3 py-1.5 text-start text-amber-800"
+        dir="ltr"
+      >
+        {live ? <Spinner className="h-3.5 w-3.5" /> : <span aria-hidden="true">💭</span>}
+        <span className="text-xs font-semibold">{live ? 'Thinking…' : 'Thinking'}</span>
+        <span className="text-[11px] text-amber-600">{words} words</span>
+        {!live && <span className="ms-auto text-[11px] text-amber-600">{open ? 'hide ▴' : 'show ▾'}</span>}
+      </button>
+      {show && (
+        <div
+          dir="auto"
+          className="max-h-64 overflow-auto border-t border-amber-200 px-3 py-2 text-[13px] leading-6 whitespace-pre-wrap text-slate-600"
+        >
+          {text}
+        </div>
+      )}
+    </div>
+  )
+}
+
 function UserMessage({ m }) {
   return (
     <div className="flex justify-end">
@@ -161,6 +217,7 @@ function AssistantMessage({ m, streaming, onRegenerate }) {
   const tokens = (m.prompt_tokens || 0) + (m.completion_tokens || 0)
   return (
     <div className="group">
+      {m.reasoning && <ThinkingBlock text={m.reasoning} live={streaming && !m.content} />}
       {(m.tools ?? []).map((t, i) => (
         <ToolCard key={t.id ?? i} tool={t} />
       ))}
@@ -168,7 +225,7 @@ function AssistantMessage({ m, streaming, onRegenerate }) {
         <div className="text-[15px] text-slate-800">
           <Markdown text={m.content} />
         </div>
-      ) : streaming ? (
+      ) : streaming && !m.reasoning ? (
         <div className="flex items-center gap-2 py-2 text-sm text-slate-400">
           <Spinner className="h-4 w-4" /> thinking…
         </div>
@@ -202,6 +259,54 @@ function AssistantMessage({ m, streaming, onRegenerate }) {
               <Svg d={RETRY} className="h-3.5 w-3.5" />
             </button>
           )}
+        </div>
+      )}
+    </div>
+  )
+}
+
+function ReasoningMenu({ value, onChange }) {
+  const [open, setOpen] = useState(false)
+  const ref = useRef(null)
+  useEffect(() => {
+    if (!open) return
+    const close = (e) => {
+      if (!ref.current?.contains(e.target)) setOpen(false)
+    }
+    document.addEventListener('mousedown', close)
+    return () => document.removeEventListener('mousedown', close)
+  }, [open])
+  const current = REASONING_LEVELS.find(([v]) => v === value) ?? REASONING_LEVELS[0]
+  return (
+    <div className="relative" ref={ref} dir="ltr">
+      <button
+        type="button"
+        onClick={() => setOpen((v) => !v)}
+        title="Reasoning: how long the model may think before answering"
+        className={`flex h-8 items-center gap-1 rounded-lg px-2 text-xs ${
+          value === 'default' ? 'text-slate-500 hover:bg-slate-100' : 'bg-amber-50 text-amber-800 hover:bg-amber-100'
+        }`}
+      >
+        <Svg d={BULB} className="h-4 w-4" />
+        {value !== 'default' && <span>{current[1]}</span>}
+      </button>
+      {open && (
+        <div className="absolute bottom-10 start-0 z-30 w-60 rounded-xl border border-slate-200 bg-white p-1 shadow-lg">
+          {REASONING_LEVELS.map(([v, label, hint]) => (
+            <button
+              key={v}
+              type="button"
+              onClick={() => {
+                onChange(v)
+                setOpen(false)
+              }}
+              className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-start text-sm hover:bg-slate-50"
+            >
+              <span className="w-4">{v === value && <Svg d={CHECK} className="h-4 w-4 text-blue-600" />}</span>
+              <span className="text-slate-800">{label}</span>
+              <span className="ms-auto text-[11px] text-slate-400">{hint}</span>
+            </button>
+          ))}
         </div>
       )}
     </div>
@@ -270,6 +375,11 @@ export default function Chat({ fullscreen = false, onLogout }) {
   const [sidebar, setSidebar] = useState(false)
   const [confirm, setConfirm] = useState(null)
   const [editingTitle, setEditingTitle] = useState(false)
+  const [reasoning, setReasoningState] = useState(() => loadPref(REASONING_PREF, 'default'))
+  const setReasoning = (v) => {
+    setReasoningState(v)
+    savePref(REASONING_PREF, v)
+  }
   const abortRef = useRef(null)
   const bottomRef = useRef(null)
   const inputRef = useRef(null)
@@ -277,6 +387,8 @@ export default function Chat({ fullscreen = false, onLogout }) {
   const keys = useMemo(() => (options?.keys ?? []).filter((k) => k.active && !k.expired), [options])
   const key = keys.find((k) => k.id === keyId)
   const keyModels = key?.models ?? []
+  const modelInfo = options?.models.find((m) => m.id === model)
+  const localModel = Boolean(modelInfo && !modelInfo.external)
 
   const refreshList = useCallback(async () => {
     try {
@@ -373,9 +485,11 @@ export default function Chat({ fullscreen = false, onLogout }) {
     const controller = new AbortController()
     abortRef.current = controller
     setBusy(true)
-    setDraft({ role: 'assistant', content: '', tools: [], model })
+    setDraft({ role: 'assistant', content: '', reasoning: '', tools: [], model })
     try {
-      await streamSend(c.id, { content, key_id: keyId, model: model || null, regenerate }, controller.signal, (ev) => {
+      const body = { content, key_id: keyId, model: model || null, regenerate }
+      if (localModel && reasoning !== 'default') body.reasoning = reasoning
+      await streamSend(c.id, body, controller.signal, (ev) => {
         if (ev.llmproxy_tool) {
           const t = ev.llmproxy_tool
           setDraft((d) => {
@@ -388,8 +502,10 @@ export default function Chat({ fullscreen = false, onLogout }) {
         } else if (ev.error) {
           setDraft((d) => ({ ...d, error: ev.error.message || 'upstream error' }))
         } else if (ev.choices?.length) {
-          const piece = ev.choices[0]?.delta?.content
-          if (piece) setDraft((d) => ({ ...d, content: d.content + piece, model: ev.model || d.model }))
+          const delta = ev.choices[0]?.delta ?? {}
+          const thought = delta.reasoning_content || delta.reasoning
+          if (thought) setDraft((d) => ({ ...d, reasoning: d.reasoning + thought }))
+          if (delta.content) setDraft((d) => ({ ...d, content: d.content + delta.content, model: ev.model || d.model }))
         }
       })
     } catch (e) {
@@ -477,7 +593,9 @@ export default function Chat({ fullscreen = false, onLogout }) {
     const el = inputRef.current
     if (!el) return
     el.style.height = 'auto'
-    el.style.height = `${Math.min(el.scrollHeight, 240)}px`
+    const full = el.scrollHeight + (el.offsetHeight - el.clientHeight) // include borders: no stray scrollbar
+    el.style.height = `${Math.min(full, 240)}px`
+    el.style.overflowY = full > 240 ? 'auto' : 'hidden'
   }, [input])
 
   const messages = conv?.messages ?? []
@@ -591,22 +709,6 @@ export default function Chat({ fullscreen = false, onLogout }) {
               </option>
             ))}
           </select>
-          <select
-            value={model}
-            onChange={(e) => setModel(e.target.value)}
-            className="max-w-44 rounded-lg border border-slate-300 bg-white px-2 py-1.5 font-mono text-xs"
-            aria-label="Model"
-          >
-            {keyModels.map((m) => {
-              const info = options?.models.find((x) => x.id === m)
-              return (
-                <option key={m} value={m}>
-                  {m}
-                  {info?.external ? ' ↗' : ''}
-                </option>
-              )
-            })}
-          </select>
           <button
             type="button"
             onClick={() => setShowSystem((v) => !v)}
@@ -674,40 +776,67 @@ export default function Chat({ fullscreen = false, onLogout }) {
         </div>
 
         {/* composer */}
-        <div className="border-t border-slate-200 bg-white px-3 py-3">
-          <div className="mx-auto flex max-w-3xl items-end gap-2">
-            <textarea
-              ref={inputRef}
-              dir="auto"
-              rows={1}
-              value={input}
-              onChange={(e) => setInput(e.target.value)}
-              onKeyDown={onKeyDown}
-              placeholder="پیامت رو بنویس…"
-              title="Enter: send · Shift+Enter: new line"
-              style={CHAT_FONT}
-              className="max-h-60 min-h-[44px] flex-1 resize-none rounded-xl border border-slate-300 px-3.5 py-2.5 text-[15px] leading-6 focus:border-blue-500 focus:ring-2 focus:ring-blue-100 focus:outline-none"
-            />
-            {busy ? (
-              <button
-                type="button"
-                onClick={stop}
-                title="Stop"
-                className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-slate-800 text-white hover:bg-slate-700"
-              >
-                <Svg d={STOP} className="h-5 w-5" />
-              </button>
-            ) : (
-              <button
-                type="button"
-                onClick={send}
-                disabled={!input.trim() || !keyId}
-                title="Send"
-                className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-blue-600 text-white hover:bg-blue-700 disabled:opacity-40"
-              >
-                <Svg d={SEND} className="h-5 w-5 rtl:-scale-x-100" />
-              </button>
-            )}
+        <div className="bg-slate-50 px-3 pt-2 pb-3">
+          <div className="mx-auto max-w-3xl">
+            <div className="rounded-2xl border border-slate-300 bg-white shadow-sm transition focus-within:border-blue-400 focus-within:ring-4 focus-within:ring-blue-50">
+              <textarea
+                ref={inputRef}
+                dir="auto"
+                rows={1}
+                value={input}
+                onChange={(e) => setInput(e.target.value)}
+                onKeyDown={onKeyDown}
+                placeholder="پیامت رو بنویس…"
+                style={CHAT_FONT}
+                className="block max-h-60 w-full resize-none bg-transparent px-4 pt-3.5 pb-1 text-[15px] leading-7 text-slate-900 placeholder:text-slate-400 focus:outline-none"
+              />
+              <div className="flex items-center gap-1.5 px-2 pb-2" dir="ltr">
+                {localModel && <ReasoningMenu value={reasoning} onChange={setReasoning} />}
+                <div className="ms-auto flex items-center gap-1.5">
+                  <select
+                    value={model}
+                    onChange={(e) => setModel(e.target.value)}
+                    className="h-8 max-w-48 rounded-lg border-0 bg-slate-100 px-2 font-mono text-xs text-slate-700 hover:bg-slate-200 focus:ring-2 focus:ring-blue-200 focus:outline-none"
+                    aria-label="Model"
+                    title={modelInfo?.description || 'Model'}
+                  >
+                    {keyModels.map((m) => {
+                      const info = options?.models.find((x) => x.id === m)
+                      return (
+                        <option key={m} value={m}>
+                          {m}
+                          {info?.external ? ' ↗ external' : ''}
+                        </option>
+                      )
+                    })}
+                  </select>
+                  {busy ? (
+                    <button
+                      type="button"
+                      onClick={stop}
+                      title="Stop"
+                      className="flex h-9 w-9 items-center justify-center rounded-full bg-slate-800 text-white hover:bg-slate-700"
+                    >
+                      <Svg d={STOP} className="h-4 w-4" />
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={send}
+                      disabled={!input.trim() || !keyId}
+                      title="Send (Enter)"
+                      className="flex h-9 w-9 items-center justify-center rounded-full bg-blue-600 text-white hover:bg-blue-700 disabled:bg-slate-200 disabled:text-slate-400"
+                    >
+                      <Svg d={SEND} className="h-4 w-4" />
+                    </button>
+                  )}
+                </div>
+              </div>
+            </div>
+            <p className="mt-1.5 text-center text-[11px] text-slate-400" dir="ltr">
+              Enter to send · Shift+Enter for a new line
+              {modelInfo?.external && ' · external model: the prompt leaves the LAN'}
+            </p>
           </div>
         </div>
       </section>

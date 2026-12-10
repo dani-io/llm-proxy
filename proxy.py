@@ -46,7 +46,7 @@ log = logging.getLogger("llm-proxy")
 BUDGET_MSG = ("You have used all tool call budget. Provide your final answer "
               "now based on the information gathered so far.")
 
-app = FastAPI(title="llm-proxy", version="0.5.0")
+app = FastAPI(title="llm-proxy", version="0.5.1")
 
 
 class UpstreamError(Exception):
@@ -170,9 +170,15 @@ def add_system_hint(messages: list, text: str) -> list:
     return msgs
 
 
+# llama.cpp-only request fields: not sent to external providers, which may reject them
+LLAMA_ONLY_FIELDS = ("reasoning_budget_tokens", "chat_template_kwargs")
+
+
 def build_payload(model: Model, body: dict, messages: list, tools: list, stream: bool) -> dict:
-    payload = {k: v for k, v in body.items()
-               if k not in ("messages", "tools", "tool_choice", "stream", "model")}
+    skip = {"messages", "tools", "tool_choice", "stream", "model"}
+    if model.external:
+        skip.update(LLAMA_ONLY_FIELDS)
+    payload = {k: v for k, v in body.items() if k not in skip}
     payload.update(model=model.upstream_model, messages=messages, stream=stream)
     if tools:  # OpenAI-style APIs reject an empty tools array
         payload["tools"] = tools
