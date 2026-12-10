@@ -15,12 +15,18 @@ import { LoadingState } from './components/ui'
 
 // Recharts is the bulk of the bundle and only the Usage page needs it.
 const Stats = lazy(() => import('./pages/Stats'))
+// The chat (markdown renderer, Persian font) loads only when opened.
+const Chat = lazy(() => import('./pages/Chat'))
+
+// Opened as chat.bp (same app, own domain): only the chat, full screen.
+const CHAT_HOST = window.location.hostname.startsWith('chat.')
 
 const PAGES = {
   dashboard: Dashboard,
   models: Models,
   providers: Providers,
   keys: Keys,
+  chat: Chat,
   stats: Stats,
   requests: Requests,
   settings: Settings,
@@ -97,7 +103,7 @@ export default function App() {
   const item = NAV_ITEMS.find((i) => i.id === route)
 
   useEffect(() => {
-    document.title = item ? `${item.label} · LLM Proxy` : 'LLM Proxy'
+    document.title = CHAT_HOST ? 'Chat' : item ? `${item.label} · LLM Proxy` : 'LLM Proxy'
   }, [item])
 
   return (
@@ -108,6 +114,10 @@ export default function App() {
         </div>
       ) : session === null ? (
         <Login onLoggedIn={loggedIn} />
+      ) : CHAT_HOST ? (
+        <Suspense fallback={<LoadingState />}>
+          <Chat fullscreen onLogout={logout} />
+        </Suspense>
       ) : (
         <Layout route={route} session={session} onLogout={logout}>
           <Suspense fallback={<LoadingState />}>

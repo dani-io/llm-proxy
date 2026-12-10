@@ -155,12 +155,16 @@ export function Layout({ route, session, onLogout, children }) {
       )}
 
       <main className="min-w-0 flex-1">
-        <div className="mx-auto max-w-6xl px-4 py-6 sm:px-6 lg:py-8">
-          <p className="sr-only" aria-live="polite">
-            {activeLabel}
-          </p>
-          {children}
-        </div>
+        {route === 'chat' ? (
+          children
+        ) : (
+          <div className="mx-auto max-w-6xl px-4 py-6 sm:px-6 lg:py-8">
+            <p className="sr-only" aria-live="polite">
+              {activeLabel}
+            </p>
+            {children}
+          </div>
+        )}
       </main>
     </div>
   )

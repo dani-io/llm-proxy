@@ -15,6 +15,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
 import admin_config
+import admin_chat
 import admin_keys
 import config
 import health
@@ -282,6 +283,7 @@ async def probe_provider(name: str, max_age: int = 0):
 
 admin_app.include_router(admin_config.router, dependencies=[Depends(require_admin)])
 admin_app.include_router(admin_keys.router, dependencies=[Depends(require_admin)])
+admin_app.include_router(admin_chat.router, dependencies=[Depends(require_admin)])
 
 
 # ─── UI ───────────────────────────────────────────────────────

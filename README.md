@@ -63,17 +63,35 @@ Served by the same process on `ADMIN_PORT` (default **8002**), separate from
 the model API:
 
 - **Dashboard** — today's requests, errors, tokens, latency; model and provider health
+- **Chat** — a chat UI for Daniel, also on its own domain `http://chat.bp` (see below)
 - **API Keys** — one key per project: allowed models, token limits (Tehran day /
   last 30 days), expiry, rotate; usage per project and per model
 - **Models** — health, usage, and a one-click test call per model
 - **Providers** — health, key hint, and *Check now* (`GET /models`, no quota) with
   a searchable list of upstream model ids
 - **Usage** — requests per model and tokens over 24h / 7d / 30d / 90d
-- **Requests** — the request log (metadata only — prompts are never stored)
+- **Requests** — the request log (metadata only — prompts are never stored here)
 
 The first visit creates the single admin account. Data lives in
 `data/stats.db` (SQLite, 90-day retention). Health comes from real traffic
 plus a probe every 5 minutes.
+
+### Chat (`chat.bp`)
+
+The same panel opened as `http://chat.bp` shows only the chat, full screen (it
+also sits in the panel's menu as **Chat**). It uses the admin login.
+
+- Each conversation runs **as an API key chosen in the page** — that key's
+  models, server tools, tool hints and limits apply, and its usage counts on
+  the key (request source `chat`). Pick the model per message.
+- Answers stream; server tool calls appear as cards with their arguments and
+  result (an extra `llmproxy_tool` event the admin chat asks for — the public
+  API never sends it).
+- Markdown with per-paragraph text direction, so Persian and English mix
+  correctly; Vazirmatn is bundled. Stop, regenerate, copy, rename, delete, and
+  an optional system prompt per conversation.
+- **History is stored** in `data/chats.db` (separate from `stats.db`), only for
+  the admin chat. Deleting a conversation deletes its messages.
 
 The UI source is in `admin-ui/` (React + Vite + Tailwind, same style as
 sms-panel). The built `admin-ui/dist` is committed, so the server needs no
@@ -222,6 +240,10 @@ Coolify's **Rollback** to an earlier image; data in `/app/data` is kept.
 
 ## Privacy
 
+The model API (`/v1/*`) never stores prompts or answers — only metadata in
+`stats.db`. The one exception is the admin chat, whose conversations are kept
+in `data/chats.db` until deleted.
+
 Models whose provider is not on the LAN are marked `external: true` in
 `/v1/models`. Their prompts — and any web pages fetched by tools during the
 conversation — are sent to that provider. Keep private data on local models.
@@ -233,7 +255,8 @@ built from the `Dockerfile` on every push to `main`.
 
 - Model API: `http://llm.bp/v1` (container port 8000)
 - Admin panel: `http://llm-admin.bp` (container port 8002)
-- Persistent volume on `/app/data`: `stats.db`, `providers.yaml`,
+- Chat: `http://chat.bp` (same container port 8002; LAN only like the panel)
+- Persistent volume on `/app/data`: `stats.db`, `chats.db`, `providers.yaml`,
   `provider-keys.env`, `backups/` — edit providers/keys from the admin panel
 - Env vars (Coolify): `LLAMA_URL`, `LLAMA_MODEL`, `SEARXNG_URL`, `PANEL_TZ`,
   `LOG_LEVEL`, plus any `*_API_KEY` named in `providers.yaml` (as secrets)

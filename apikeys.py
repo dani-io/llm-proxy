@@ -140,12 +140,21 @@ def authenticate(request) -> Caller:
     row = store().get_key_by_hash(sha256_hex(token))
     if not row:
         raise ApiError(401, "Invalid API key.", "invalid_api_key")
+    check_row(row)
+    if not row["last_used_at"] or time.time() - row["last_used_at"] > TOUCH_EVERY:
+        store().touch_key(row["id"], client_ip(request))
+    return caller_from_row(row)
+
+
+def check_row(row: dict) -> None:
+    """Refuse a disabled or expired key."""
     if not row["active"]:
         raise ApiError(403, f"API key '{row['name']}' is disabled.", "api_key_disabled")
     if row["expires_at"] and row["expires_at"] <= time.time():
         raise ApiError(403, f"API key '{row['name']}' has expired.", "api_key_expired")
-    if not row["last_used_at"] or time.time() - row["last_used_at"] > TOUCH_EVERY:
-        store().touch_key(row["id"], client_ip(request))
+
+
+def caller_from_row(row: dict) -> Caller:
     models = parse_models(row["models"])
     tools = parse_models(row["allowed_tools"])
     return Caller(row["id"], row["name"], None if models is None else frozenset(models),

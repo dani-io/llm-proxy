@@ -33,7 +33,7 @@ CREATE TABLE IF NOT EXISTS requests (
     tools             TEXT,             -- comma separated server tools used
     error             TEXT,
     client            TEXT,             -- client IP
-    source            TEXT NOT NULL DEFAULT 'api'   -- api | test
+    source            TEXT NOT NULL DEFAULT 'api'   -- api | chat (admin chat) | test (panel model test)
 );
 CREATE INDEX IF NOT EXISTS idx_requests_ts ON requests(ts);
 CREATE INDEX IF NOT EXISTS idx_requests_model_ts ON requests(model, ts);
@@ -136,7 +136,7 @@ class Store:
                    COALESCE(SUM(prompt_tokens), 0)            AS prompt_tokens,
                    COALESCE(SUM(completion_tokens), 0)        AS completion_tokens,
                    CAST(AVG(CASE WHEN status != 'error' THEN latency_ms END) AS INTEGER) AS avg_latency_ms
-            FROM requests WHERE ts >= ? AND source = 'api'""", (since,))[0]
+            FROM requests WHERE ts >= ? AND source != 'test'""", (since,))[0]
         return row
 
     def by_model(self, since: float) -> list[dict]:
@@ -149,7 +149,7 @@ class Store:
                    SUM(completion_tokens)                     AS completion_tokens,
                    CAST(AVG(CASE WHEN status != 'error' THEN latency_ms END) AS INTEGER) AS avg_latency_ms,
                    MAX(ts)                                    AS last_ts
-            FROM requests WHERE ts >= ? AND source = 'api'
+            FROM requests WHERE ts >= ? AND source != 'test'
             GROUP BY model ORDER BY requests DESC""", (since,))
 
     def series(self, bucket_seconds: int, since: float, tz_offset: int = 0) -> list[dict]:
@@ -162,7 +162,7 @@ class Store:
                    SUM(status = 'error')        AS errors,
                    SUM(prompt_tokens)           AS prompt_tokens,
                    SUM(completion_tokens)       AS completion_tokens
-            FROM requests WHERE ts >= :since AND source = 'api'
+            FROM requests WHERE ts >= :since AND source != 'test'
             GROUP BY bucket, model ORDER BY bucket""",
             {"b": bucket_seconds, "since": since, "off": tz_offset})
 
@@ -256,7 +256,7 @@ class Store:
                    SUM(completion_tokens)                                   AS month_completion_tokens,
                    SUM(status = 'error')                                    AS month_errors,
                    MAX(ts)                                                  AS last_ts
-            FROM requests WHERE ts >= :m AND source = 'api'
+            FROM requests WHERE ts >= :m AND source != 'test'
             GROUP BY COALESCE(key_id, 0)""", {"d": day, "w": week, "m": month})
         return {r["key_id"]: r for r in rows}
 
@@ -266,7 +266,7 @@ class Store:
         for r in self._all("""
                 SELECT COALESCE(key_id, 0) AS key_id, model, COUNT(*) AS requests,
                        SUM(prompt_tokens + completion_tokens) AS tokens
-                FROM requests WHERE ts >= ? AND source = 'api'
+                FROM requests WHERE ts >= ? AND source != 'test'
                 GROUP BY COALESCE(key_id, 0), model ORDER BY requests DESC""", (since,)):
             out.setdefault(r["key_id"], []).append(
                 {"model": r["model"], "requests": r["requests"], "tokens": r["tokens"] or 0})

@@ -94,6 +94,16 @@ export const api = {
   rotateKey: (id) => request(`/keys/${id}/rotate`, { method: 'POST' }),
   deleteKey: (id) => request(`/keys/${id}`, { method: 'DELETE' }),
 
+  // ── Admin chat (chat.bp). send() is a raw fetch: the reply is an SSE stream ──
+  chatOptions: () => request('/chat/options'),
+  listConversations: () => request('/chat/conversations'),
+  getConversation: (id) => request(`/chat/conversations/${id}`),
+  createConversation: (body) => request('/chat/conversations', { method: 'POST', body }),
+  updateConversation: (id, body) => request(`/chat/conversations/${id}`, { method: 'PATCH', body }),
+  deleteConversation: (id) => request(`/chat/conversations/${id}`, { method: 'DELETE' }),
+  deleteMessagesFrom: (id, messageId) =>
+    request(`/chat/conversations/${id}/messages/${messageId}`, { method: 'DELETE' }),
+
   // One direct call to the model — no tools, no fallback.
   testModel: (alias, prompt) =>
     request(`/models/${encodeURIComponent(alias)}/test`, {

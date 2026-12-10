@@ -46,7 +46,7 @@ log = logging.getLogger("llm-proxy")
 BUDGET_MSG = ("You have used all tool call budget. Provide your final answer "
               "now based on the information gathered so far.")
 
-app = FastAPI(title="llm-proxy", version="0.4.0")
+app = FastAPI(title="llm-proxy", version="0.5.0")
 
 
 class UpstreamError(Exception):
@@ -64,6 +64,7 @@ class Rec:
                   "completion_tokens": 0, "turns": 0, "tool_calls": 0,
                   "client": client, "source": source, "key_id": key_id}
         self.allowed_tools = allowed_tools  # server tools this key may use; None = all
+        self.tool_events = False            # admin chat: announce server tool calls in the stream
         self.tools: list[str] = []
         self.first_model: str | None = None
 
@@ -296,11 +297,16 @@ def sse(obj) -> str:
     return f"data: {json.dumps(obj, ensure_ascii=False)}\n\n"
 
 
-async def handle_stream(body: dict, chain: list[Model], rec: Rec):
-    """Every turn is streamed from upstream. Content chunks go to the client
+TOOL_EVENT_MAX_CHARS = 4000
+
+
+def stream_turns(body: dict, chain: list[Model], rec: Rec):
+    """SSE lines for a streamed request (an async generator). Every turn is streamed from upstream. Content chunks go to the client
     live; tool-call chunks are held back. If all held calls are server tools
     they are executed and the loop continues; otherwise they are flushed to
-    the client (client tools)."""
+    the client (client tools). With rec.tool_events (the admin chat only, never
+    the public API) each server tool call is also announced as an extra
+    `{"llmproxy_tool": {...}}` chunk: once when it starts, once with its result."""
     client_wants_usage = bool((body.get("stream_options") or {}).get("include_usage"))
 
     async def gen():
@@ -417,7 +423,19 @@ async def handle_stream(body: dict, chain: list[Model], rec: Rec):
 
                 messages.append({"role": "assistant", "content": "", "tool_calls": calls})
                 for c in calls:
-                    messages.append(await execute_tool_call(c, rec))
+                    if rec.tool_events:
+                        yield sse({"llmproxy_tool": {"id": c.get("id"), "name": c["function"]["name"],
+                                                     "arguments": c["function"]["arguments"],
+                                                     "status": "running"}})
+                    result = await execute_tool_call(c, rec)
+                    messages.append(result)
+                    if rec.tool_events:
+                        content = result["content"]
+                        yield sse({"llmproxy_tool": {
+                            "id": c.get("id"), "name": c["function"]["name"],
+                            "arguments": c["function"]["arguments"], "status": "done",
+                            "result": content[:TOOL_EVENT_MAX_CHARS]
+                            + ("…" if len(content) > TOOL_EVENT_MAX_CHARS else "")}})
 
             if rec.d["status"] != "error":
                 rec.d.pop("error", None)        # errors that a fallback recovered from
@@ -425,7 +443,11 @@ async def handle_stream(body: dict, chain: list[Model], rec: Rec):
         finally:
             rec.save()
 
-    return StreamingResponse(gen(), media_type="text/event-stream")
+    return gen()
+
+
+async def handle_stream(body: dict, chain: list[Model], rec: Rec):
+    return StreamingResponse(stream_turns(body, chain, rec), media_type="text/event-stream")
 
 
 # ─── Main endpoint ────────────────────────────────────────────
@@ -437,17 +459,7 @@ async def chat_completions(request: Request):
         body = await request.json()
     except ValueError:
         raise apikeys.ApiError(400, "Request body is not valid JSON.", "invalid_json")
-    reg = get_registry()
-    model = apikeys.resolve_model(caller, reg, body.get("model"))
-    if body.get("model") and body.get("model") not in reg.models:
-        log.info("unknown model %r -> %r", body.get("model"), model.alias)
-    # fallback only moves to models this key may use
-    chain = [m for m in reg.fallback_chain(model) if caller.allows(m.alias)]
-    rec = Rec(body.get("model"), body.get("stream"), apikeys.client_ip(request),
-              key_id=caller.id, allowed_tools=caller.tools)
-    tool_names = [n for n in TOOLS if caller.allows_tool(n)]
-    if caller.tool_hints and tool_names and any(m.tools for m in chain):
-        body["messages"] = add_system_hint(body.get("messages") or [], hint_text(tool_names))
+    chain, rec = prepare(caller, body, apikeys.client_ip(request))
 
     if body.get("stream"):
         return await handle_stream(body, chain, rec)
@@ -463,6 +475,23 @@ async def chat_completions(request: Request):
         )
     finally:
         rec.save()
+
+
+def prepare(caller, body: dict, client: str | None, source: str = "api") -> tuple[list[Model], Rec]:
+    """Model, fallback chain, request record and tool hints for a caller's
+    request. Shared by the public API and the admin chat. May raise ApiError."""
+    reg = get_registry()
+    model = apikeys.resolve_model(caller, reg, body.get("model"))
+    if body.get("model") and body.get("model") not in reg.models:
+        log.info("unknown model %r -> %r", body.get("model"), model.alias)
+    # fallback only moves to models this key may use
+    chain = [m for m in reg.fallback_chain(model) if caller.allows(m.alias)]
+    rec = Rec(body.get("model"), body.get("stream"), client, source=source,
+              key_id=caller.id, allowed_tools=caller.tools)
+    tool_names = [n for n in TOOLS if caller.allows_tool(n)]
+    if caller.tool_hints and tool_names and any(m.tools for m in chain):
+        body["messages"] = add_system_hint(body.get("messages") or [], hint_text(tool_names))
+    return chain, rec
 
 
 if __name__ == "__main__":
