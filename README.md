@@ -8,9 +8,9 @@ OpenAI-compatible API, with server-side tool calling.
 - **Multi-provider routing** — the request's `model` picks a provider from
   `providers.yaml` (local llama-server, OpenRouter, any OpenAI-compatible API).
   Unknown or missing model → `default_model`.
-- **Server tools for every model** — `web_search` (SearXNG) and `fetch_url`
-  (trafilatura) are offered to and executed for any model with `tools: true`,
-  local or external.
+- **Server tools** — tools the proxy runs itself, in a loop (max
+  `MAX_TOOL_LOOPS` rounds), for any model with `tools: true`, local or
+  external. Each key gets only the tools it is allowed (see below).
 - **Client tools pass through** — tools sent by the client (e.g. OpenCode) are
   merged with the server tools; when the model calls a client tool, the
   response goes back to the client untouched.
@@ -20,8 +20,31 @@ OpenAI-compatible API, with server-side tool calling.
   silently, and no answer is generated twice.
 - **API keys per project** — the model API only accepts keys issued in the
   admin panel (`Authorization: Bearer llp_…`, the `api_key` of any OpenAI SDK).
-  Each key has its allowed models, server tools on/off, daily and 30-day token
-  limits, an expiry and an on/off switch; usage is counted per key.
+  Each key has its allowed models, its allowed server tools (none / a list /
+  all), daily and 30-day token limits, an expiry and an on/off switch; usage is
+  counted per key.
+
+## Server tools
+
+| Tool | What it does | Source |
+|------|--------------|--------|
+| `web_search` | Web search: title, URL, snippet (max `SEARCH_MAX_RESULTS`) | self-hosted SearXNG |
+| `fetch_url` | A public page or PDF as clean text (max 8000 chars) | the site itself |
+| `wikipedia` | Best-matching article summary + link + other matches, `en` or `fa` | Wikipedia REST API |
+| `dictionary` | English word: IPA, part of speech, definitions, examples, synonyms | dictionaryapi.dev |
+| `weather` | Current weather + daily forecast (1–7 days) for a place | Open-Meteo |
+| `get_datetime` | Current date/time in a time zone (default Tehran), Jalali + Gregorian | local clock |
+| `calculate` | Exact arithmetic (`ast`-checked, no code execution) | local |
+
+Every tool's schema is sent with every request of a key that may use it, which
+costs tokens and can confuse small models — give a key only the tools its
+project needs. A tool lives in `tools/<name>.py` (`TOOL_SCHEMA`, `SUMMARY`,
+async `execute`) and is registered in `tools/__init__.py`.
+
+`fetch_url` only fetches public addresses: private, loopback, link-local and
+other reserved IPs, LAN names (`.bp`, `.local`, …) and redirects to any of them
+are refused, because the model API is reachable from the internet (SSRF).
+Downloads stop at 10 MB; PDFs are read up to 30 pages.
 
 ## Admin panel
 

@@ -2,6 +2,8 @@
 import httpx
 from config import SEARXNG_URL, SEARCH_MAX_RESULTS
 
+SUMMARY = "Web search through the self-hosted SearXNG"
+
 
 TOOL_SCHEMA = {
     "type": "function",

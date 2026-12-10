@@ -30,7 +30,7 @@ import config
 import health
 from providers import Model, get_registry
 from stats import store
-from tools import fetch_url, web_search
+from tools import TOOLS
 
 
 logging.basicConfig(
@@ -41,16 +41,12 @@ log = logging.getLogger("llm-proxy")
 
 
 # ─── Tool registry ────────────────────────────────────────────
-TOOLS = {
-    "web_search": {"schema": web_search.TOOL_SCHEMA, "execute": web_search.execute},
-    "fetch_url": {"schema": fetch_url.TOOL_SCHEMA, "execute": fetch_url.execute},
-}
-SERVER_TOOLS_SCHEMA = [t["schema"] for t in TOOLS.values()]
+# TOOLS (tools/__init__.py): name -> {schema, execute, summary}
 
 BUDGET_MSG = ("You have used all tool call budget. Provide your final answer "
               "now based on the information gathered so far.")
 
-app = FastAPI(title="llm-proxy", version="0.3.0")
+app = FastAPI(title="llm-proxy", version="0.4.0")
 
 
 class UpstreamError(Exception):
@@ -61,13 +57,13 @@ class UpstreamError(Exception):
 
 # ─── Per-request record (written to the stats DB at the end) ───
 class Rec:
-    def __init__(self, requested, stream, client, source="api", key_id=None, allow_tools=True):
+    def __init__(self, requested, stream, client, source="api", key_id=None, allowed_tools=None):
         self.t0 = time.monotonic()
         self.d = {"ts": time.time(), "requested": requested, "stream": int(bool(stream)),
                   "status": "ok", "fallback": 0, "prompt_tokens": 0,
                   "completion_tokens": 0, "turns": 0, "tool_calls": 0,
                   "client": client, "source": source, "key_id": key_id}
-        self.allow_tools = allow_tools      # the API key may use the server tools
+        self.allowed_tools = allowed_tools  # server tools this key may use; None = all
         self.tools: list[str] = []
         self.first_model: str | None = None
 
@@ -143,13 +139,15 @@ def _tool_name(schema: dict) -> str:
     return schema.get("function", {}).get("name", "")
 
 
-def merge_tools(model: Model, client_tools: list, allow_server: bool = True) -> tuple[list, set]:
-    """Client tools + server tools (client wins on name clash).
-    Returns (tools to send, names the proxy executes itself)."""
-    if not model.tools or not allow_server:
+def merge_tools(model: Model, client_tools: list,
+                allowed: frozenset | None = None) -> tuple[list, set]:
+    """Client tools + the server tools this key may use (client wins on a name
+    clash). Returns (tools to send, names the proxy executes itself)."""
+    if not model.tools:
         return client_tools, set()
     client_names = {_tool_name(t) for t in client_tools}
-    server = [t for t in SERVER_TOOLS_SCHEMA if _tool_name(t) not in client_names]
+    server = [t["schema"] for name, t in TOOLS.items()
+              if (allowed is None or name in allowed) and name not in client_names]
     return client_tools + server, {_tool_name(t) for t in server}
 
 
@@ -225,7 +223,7 @@ async def call_chain(chain: list[Model], body: dict, messages: list, client_tool
     """Try each model in the chain; return (index, response, server_tool_names)."""
     last_err = None
     for i, model in enumerate(chain):
-        tools, server_names = ([], set()) if force_no_tools else merge_tools(model, client_tools, rec.allow_tools)
+        tools, server_names = ([], set()) if force_no_tools else merge_tools(model, client_tools, rec.allowed_tools)
         try:
             data = await post_chat(model, build_payload(model, body, messages, tools, False))
             if i:
@@ -300,7 +298,7 @@ async def handle_stream(body: dict, chain: list[Model], rec: Rec):
 
                 opened = False
                 for i, model in enumerate(chain):
-                    tools, server_names = ([], set()) if final_turn else merge_tools(model, client_tools, rec.allow_tools)
+                    tools, server_names = ([], set()) if final_turn else merge_tools(model, client_tools, rec.allowed_tools)
                     payload = build_payload(model, body, messages, tools, True)
                     acc: dict[int, dict] = {}   # index -> accumulated tool call
                     held: list[str] = []        # raw tool-call chunks, flushed only for client tools
@@ -428,7 +426,7 @@ async def chat_completions(request: Request):
     # fallback only moves to models this key may use
     chain = [m for m in reg.fallback_chain(model) if caller.allows(m.alias)]
     rec = Rec(body.get("model"), body.get("stream"), apikeys.client_ip(request),
-              key_id=caller.id, allow_tools=caller.tools)
+              key_id=caller.id, allowed_tools=caller.tools)
 
     if body.get("stream"):
         return await handle_stream(body, chain, rec)

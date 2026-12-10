@@ -7,7 +7,7 @@ Only a sha256 of the key is stored. A key has:
 
   - models:  the aliases it may use (None = every model, including new ones);
              fallback only moves to models the key may use
-  - tools:   whether the server tools (web_search / fetch_url) are offered
+  - tools:   the server tools it is offered (None = every tool, [] = none)
   - daily_tokens / monthly_tokens: limits on prompt + completion tokens over
              the Tehran day / the last 30 Tehran days (today included)
   - expires_at, active
@@ -106,12 +106,15 @@ class Caller:
     id: int
     name: str
     models: frozenset | None        # None = every model
-    tools: bool
+    tools: frozenset | None         # server tools; None = every tool
     daily_tokens: int | None
     monthly_tokens: int | None
 
     def allows(self, alias: str) -> bool:
         return self.models is None or alias in self.models
+
+    def allows_tool(self, name: str) -> bool:
+        return self.tools is None or name in self.tools
 
 
 def client_ip(request) -> str | None:
@@ -143,8 +146,10 @@ def authenticate(request) -> Caller:
     if not row["last_used_at"] or time.time() - row["last_used_at"] > TOUCH_EVERY:
         store().touch_key(row["id"], client_ip(request))
     models = parse_models(row["models"])
+    tools = parse_models(row["allowed_tools"])
     return Caller(row["id"], row["name"], None if models is None else frozenset(models),
-                  bool(row["tools"]), row["daily_tokens"], row["monthly_tokens"])
+                  None if tools is None else frozenset(tools),
+                  row["daily_tokens"], row["monthly_tokens"])
 
 
 def check_limits(caller: Caller) -> None:

@@ -146,7 +146,8 @@ const EMPTY_FORM = {
   name: '',
   allModels: false,
   models: [],
-  tools: true,
+  toolMode: 'none', // none | some | all
+  tools: [],
   daily: '',
   monthly: '',
   expires: '',
@@ -158,7 +159,8 @@ function formFromKey(key) {
     name: key.name,
     allModels: key.models === null,
     models: key.models ?? [],
-    tools: key.tools,
+    toolMode: key.tools === null ? 'all' : key.tools.length ? 'some' : 'none',
+    tools: key.tools ?? [],
     daily: tokensInput(key.daily_tokens),
     monthly: tokensInput(key.monthly_tokens),
     expires: toDateInput(key.expires_at),
@@ -166,7 +168,21 @@ function formFromKey(key) {
   }
 }
 
-function KeyForm({ form, setForm, models }) {
+function ToolChips({ tools }) {
+  if (tools === null) return <Tag tone="blue" title="Every server tool, including ones added later">all tools</Tag>
+  if (!tools.length) return <Tag title="No server tools are offered to this key">no server tools</Tag>
+  return (
+    <div className="flex flex-wrap gap-1">
+      {tools.map((t) => (
+        <span key={t} className="rounded bg-violet-50 px-1.5 py-0.5 font-mono text-[11px] text-violet-700">
+          {t}
+        </span>
+      ))}
+    </div>
+  )
+}
+
+function KeyForm({ form, setForm, models, tools }) {
   const set = (patch) => setForm((f) => ({ ...f, ...patch }))
   const toggleModel = (id) =>
     set({ models: form.models.includes(id) ? form.models.filter((m) => m !== id) : [...form.models, id] })
@@ -256,21 +272,65 @@ function KeyForm({ form, setForm, models }) {
         )}
       </div>
 
-      <label className="flex cursor-pointer items-start gap-2.5 rounded-lg border border-slate-200 px-3 py-2 text-sm hover:bg-slate-50">
-        <input
-          type="checkbox"
-          checked={form.tools}
-          onChange={(e) => set({ tools: e.target.checked })}
-          className="mt-0.5 h-4 w-4 rounded border-slate-300 text-blue-600"
-        />
-        <span>
-          <span className="font-medium text-slate-900">Server tools</span>
-          <span className="block text-xs text-slate-500">
-            Offer <code className="font-mono">web_search</code> and <code className="font-mono">fetch_url</code>,
-            run by the proxy. The project's own tools always pass through.
-          </span>
-        </span>
-      </label>
+      <div>
+        <p className="text-sm font-medium text-slate-700">Server tools</p>
+        <div className="mt-2 inline-flex rounded-lg border border-slate-300 bg-white p-0.5" role="group">
+          {[
+            ['none', 'None'],
+            ['some', 'Only these'],
+            ['all', 'All tools'],
+          ].map(([value, label]) => (
+            <button
+              key={value}
+              type="button"
+              onClick={() => set({ toolMode: value })}
+              aria-pressed={form.toolMode === value}
+              className={`rounded-md px-2.5 py-1.5 text-xs font-medium transition ${
+                form.toolMode === value ? 'bg-slate-900 text-white' : 'text-slate-600 hover:bg-slate-100'
+              }`}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+        {form.toolMode === 'some' && (
+          <div className="mt-2 grid gap-2 sm:grid-cols-2">
+            {tools.map((t) => (
+              <label
+                key={t.name}
+                className={`flex cursor-pointer items-start gap-2.5 rounded-lg border px-3 py-2 text-sm ${
+                  form.tools.includes(t.name) ? 'border-blue-300 bg-blue-50/50' : 'border-slate-200 hover:bg-slate-50'
+                }`}
+              >
+                <input
+                  type="checkbox"
+                  checked={form.tools.includes(t.name)}
+                  onChange={() =>
+                    set({
+                      tools: form.tools.includes(t.name)
+                        ? form.tools.filter((x) => x !== t.name)
+                        : [...form.tools, t.name],
+                    })
+                  }
+                  className="mt-0.5 h-4 w-4 rounded border-slate-300 text-blue-600"
+                />
+                <span className="min-w-0">
+                  <span className="font-mono text-xs font-semibold text-slate-900">{t.name}</span>
+                  <span className="block text-xs text-slate-500">{t.summary}</span>
+                </span>
+              </label>
+            ))}
+          </div>
+        )}
+        <p className="mt-1.5 text-xs text-slate-500">
+          {form.toolMode === 'all'
+            ? 'Every server tool, including tools added later.'
+            : form.toolMode === 'none'
+              ? 'The proxy offers no tools of its own.'
+              : 'Offer only what the project needs: each tool adds tokens to every request and can confuse small models.'}{' '}
+          The project's own tools always pass through.
+        </p>
+      </div>
 
       <div className="grid gap-4 sm:grid-cols-2">
         <Field label="Daily token limit" htmlFor="key-daily" hint="Input + output, resets 00:00 Tehran. e.g. 200k">
@@ -349,12 +409,14 @@ function formToBody(form, isNew) {
   const monthly = parseTokens(form.monthly)
   if (Number.isNaN(daily) || Number.isNaN(monthly)) throw new Error('Token limits must be numbers like 200000, 200k or 1.5M')
   if (!form.allModels && form.models.length === 0) throw new Error('Pick at least one model, or choose “All models”')
+  if (form.toolMode === 'some' && form.tools.length === 0) throw new Error('Pick at least one tool, or choose “None”')
+  const tools = form.toolMode === 'all' ? null : form.toolMode === 'none' ? [] : form.tools
   const body = {
     name: form.name.trim(),
-    tools: form.tools,
     note: form.note.trim() || null,
   }
   if (isNew) {
+    body.tools = tools
     body.models = form.allModels ? null : form.models
     body.daily_tokens = daily
     body.monthly_tokens = monthly
@@ -363,6 +425,8 @@ function formToBody(form, isNew) {
     // PATCH: 0 clears a limit / the expiry
     if (form.allModels) body.all_models = true
     else body.models = form.models
+    if (tools === null) body.all_tools = true
+    else body.tools = tools
     body.daily_tokens = daily ?? 0
     body.monthly_tokens = monthly ?? 0
     body.expires_at = fromDateInput(form.expires) ?? 0
@@ -642,18 +706,20 @@ export default function Keys() {
                     <div className="flex flex-wrap items-center gap-2">
                       <span className="font-semibold text-slate-900">{key.name}</span>
                       <StateBadge state={key.state} />
-                      {!key.tools && <Tag title="web_search / fetch_url are not offered">no server tools</Tag>}
                     </div>
-                    <p className="mt-0.5 font-mono text-xs text-slate-500" dir="ltr">
+                    <p className="mt-0.5 truncate font-mono text-xs text-slate-500" dir="ltr" title={key.prefix}>
                       {key.prefix}
                     </p>
                     <div className="mt-2">
                       <ModelChips keyRow={key} />
                     </div>
+                    <div className="mt-1.5">
+                      <ToolChips tools={key.tools} />
+                    </div>
                     {key.note && <p className="mt-2 text-xs text-slate-500">{key.note}</p>}
                   </div>
 
-                  <div className="grid grid-cols-2 gap-x-6 gap-y-3 text-xs text-slate-500 sm:grid-cols-4 xl:w-[36rem]">
+                  <div className="grid shrink-0 grid-cols-2 gap-x-6 gap-y-3 text-xs text-slate-500 sm:grid-cols-4 xl:w-[36rem]">
                     <UsageBar used={key.usage.today_tokens} limit={key.daily_tokens} label="Tokens today" />
                     <UsageBar used={key.usage.month_tokens} limit={key.monthly_tokens} label="Tokens · 30 days" />
                     <div>
@@ -718,7 +784,7 @@ export default function Keys() {
         }
       >
         <form onSubmit={save}>
-          <KeyForm form={form} setForm={setForm} models={models} />
+          <KeyForm form={form} setForm={setForm} models={models} tools={keys.data?.tools ?? []} />
         </form>
       </Modal>
 

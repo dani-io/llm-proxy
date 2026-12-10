@@ -10,6 +10,7 @@ import apikeys
 import config_store as cs
 from providers import get_registry
 from stats import store
+from tools import TOOLS
 
 router = APIRouter(prefix="/api/keys")
 
@@ -17,7 +18,7 @@ router = APIRouter(prefix="/api/keys")
 class KeyBody(BaseModel):
     name: str = Field(min_length=1, max_length=40)
     models: list[str] | None = None          # None = every model
-    tools: bool = True
+    tools: list[str] | None = None           # server tools; None = every tool, [] = none
     daily_tokens: int | None = Field(default=None, ge=1)
     monthly_tokens: int | None = Field(default=None, ge=1)
     expires_at: float | None = None
@@ -36,7 +37,8 @@ class KeyPatch(BaseModel):
     name: str | None = Field(default=None, min_length=1, max_length=40)
     models: list[str] | None = None
     all_models: bool | None = None           # true -> models = None (every model)
-    tools: bool | None = None
+    tools: list[str] | None = None
+    all_tools: bool | None = None            # true -> tools = None (every tool)
     daily_tokens: int | None = Field(default=None, ge=0)     # 0 = remove the limit
     monthly_tokens: int | None = Field(default=None, ge=0)
     expires_at: float | None = Field(default=None, ge=0)     # 0 = never expires
@@ -64,6 +66,16 @@ def _check_models(models: list[str] | None) -> list[str] | None:
     return models
 
 
+def _check_tools(tools: list[str] | None) -> list[str] | None:
+    if tools is None:
+        return None
+    tools = [t.strip() for t in tools if t and t.strip()]
+    unknown = sorted(set(tools) - set(TOOLS))
+    if unknown:
+        raise HTTPException(422, f"Unknown tool(s): {', '.join(unknown)}")
+    return tools
+
+
 def _public(row: dict, usage: dict | None = None, by_model: list | None = None) -> dict:
     """A key as the panel sees it — never the hash."""
     now = time.time()
@@ -77,7 +89,7 @@ def _public(row: dict, usage: dict | None = None, by_model: list | None = None) 
         "prefix": row["prefix"],
         "models": models,                               # None = every model
         "missing_models": sorted(set(models or []) - active_models),
-        "tools": bool(row["tools"]),
+        "tools": apikeys.parse_models(row["allowed_tools"]),   # None = every tool
         "daily_tokens": row["daily_tokens"],
         "monthly_tokens": row["monthly_tokens"],
         "expires_at": row["expires_at"],
@@ -121,7 +133,8 @@ async def list_keys():
     other = [{"key_id": kid, "deleted": kid != 0, **u, "by_model": by_model.get(kid, [])}
              for kid, u in usage.items() if kid not in known]
     return {"keys": keys, "other": other, "day_start": day, "timezone": "Asia/Tehran",
-            "models": list(get_registry().models)}
+            "models": list(get_registry().models),
+            "tools": [{"name": n, "summary": t["summary"]} for n, t in TOOLS.items()]}
 
 
 @router.post("")
@@ -130,7 +143,8 @@ async def create_key(body: KeyBody):
     plaintext, prefix, key_hash = apikeys.generate(body.name)
     try:
         row = store().create_key({
-            "name": body.name, "models": apikeys.dump_models(models), "tools": body.tools,
+            "name": body.name, "models": apikeys.dump_models(models),
+            "allowed_tools": apikeys.dump_models(_check_tools(body.tools)),
             "daily_tokens": body.daily_tokens, "monthly_tokens": body.monthly_tokens,
             "expires_at": body.expires_at, "active": True,
             "note": (body.note or "").strip() or None,
@@ -157,9 +171,12 @@ async def update_key(key_id: int, body: KeyPatch):
     for k in ("daily_tokens", "monthly_tokens", "expires_at"):
         if k in data:
             fields[k] = data[k] or None                 # 0 / null clears it
-    for k in ("tools", "active"):
-        if data.get(k) is not None:
-            fields[k] = data[k]
+    if data.get("all_tools"):
+        fields["allowed_tools"] = None
+    elif "tools" in data and data["tools"] is not None:
+        fields["allowed_tools"] = apikeys.dump_models(_check_tools(data["tools"]))
+    if data.get("active") is not None:
+        fields["active"] = data["active"]
     if "note" in data:
         fields["note"] = (data["note"] or "").strip() or None
     try:

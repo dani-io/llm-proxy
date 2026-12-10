@@ -57,7 +57,8 @@ CREATE TABLE IF NOT EXISTS api_keys (
     prefix         TEXT    NOT NULL,        -- shown in the panel, not usable
     key_hash       TEXT    NOT NULL UNIQUE,
     models         TEXT,                    -- JSON list of aliases; NULL = every model
-    tools          INTEGER NOT NULL DEFAULT 1,   -- may use web_search / fetch_url
+    tools          INTEGER NOT NULL DEFAULT 1,   -- legacy on/off, replaced by allowed_tools
+    allowed_tools  TEXT,                    -- JSON list of server tools; NULL = every tool
     daily_tokens   INTEGER,                 -- NULL = no limit (Tehran day)
     monthly_tokens INTEGER,                 -- NULL = no limit (last 30 Tehran days)
     expires_at     REAL,
@@ -74,7 +75,7 @@ COLUMNS = ("ts", "requested", "model", "provider", "stream", "status", "fallback
            "latency_ms", "ttft_ms", "prompt_tokens", "completion_tokens", "turns",
            "tool_calls", "tools", "error", "client", "source", "key_id")
 
-KEY_FIELDS = ("name", "models", "tools", "daily_tokens", "monthly_tokens",
+KEY_FIELDS = ("name", "models", "allowed_tools", "daily_tokens", "monthly_tokens",
               "expires_at", "active", "note")
 
 
@@ -95,6 +96,11 @@ class Store:
         if "key_id" not in cols:   # pre-keys DB: older rows keep key_id NULL
             self.db.execute("ALTER TABLE requests ADD COLUMN key_id INTEGER")
         self.db.execute("CREATE INDEX IF NOT EXISTS idx_requests_key_ts ON requests(key_id, ts)")
+        cols = {r["name"] for r in self.db.execute("PRAGMA table_info(api_keys)")}
+        if "allowed_tools" not in cols:
+            # on/off -> list: a key with server tools off gets an empty list; on stays NULL (= all)
+            self.db.execute("ALTER TABLE api_keys ADD COLUMN allowed_tools TEXT")
+            self.db.execute("UPDATE api_keys SET allowed_tools = '[]' WHERE tools = 0")
 
     # ── writes ──────────────────────────────────────────────
     def log_request(self, rec: dict) -> None:
@@ -180,7 +186,6 @@ class Store:
         now = time.time()
         f = {k: fields.get(k) for k in KEY_FIELDS}
         f["active"] = 1 if f["active"] is None else int(bool(f["active"]))
-        f["tools"] = 1 if f["tools"] is None else int(bool(f["tools"]))
         with self.lock:
             cur = self.db.execute(
                 f"""INSERT INTO api_keys ({','.join(KEY_FIELDS)}, prefix, key_hash, created_at, updated_at)
@@ -203,9 +208,8 @@ class Store:
     def update_key(self, key_id: int, fields: dict) -> dict | None:
         sets = {k: v for k, v in fields.items() if k in KEY_FIELDS}
         if sets:
-            for b in ("active", "tools"):
-                if b in sets:
-                    sets[b] = int(bool(sets[b]))
+            if "active" in sets:
+                sets["active"] = int(bool(sets["active"]))
             with self.lock:
                 self.db.execute(
                     f"UPDATE api_keys SET {', '.join(f'{k} = ?' for k in sets)}, updated_at = ? WHERE id = ?",
