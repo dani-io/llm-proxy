@@ -16,6 +16,8 @@ OpenAI-compatible API, with server-side tool calling.
   response goes back to the client untouched.
 - **Fallback** — on any upstream error (network, 429, 5xx, bad key…) the
   request switches to the model's `fallback` and stays there.
+- **Images** — OpenAI-style `image_url` parts pass through to vision models
+  (`gemma-local` included; JPEG/PNG). See *Images (vision)*.
 - **True streaming** — every turn is streamed live; tool-call turns are run
   silently, and no answer is generated twice.
 - **API keys per project** — the model API only accepts keys issued in the
@@ -182,6 +184,38 @@ const client = new OpenAI({ baseURL: 'http://llm.bp/v1', apiKey: process.env.LLM
 **Apps on Coolify:** add `LLM_API_KEY` as a secret env var on the app, and use
 `http://llm.bp/v1` (resolved by the MikroTik like any LAN client).
 
+### Images (vision)
+
+`gemma-local` reads images: llama-server on hawk runs with the Gemma 4 vision
+projector (`--mmproj`). Send them the OpenAI way, as a `content` list with an
+`image_url` part holding a `data:` URI; the proxy passes it through unchanged
+(external models with vision, such as Gemini, take the same format).
+
+```js
+const jpeg = await sharp(buf).resize({ width: 640, height: 640, fit: 'inside' }).jpeg({ quality: 85 }).toBuffer()
+await client.chat.completions.create({
+  model: 'gemma-local',
+  messages: [{ role: 'user', content: [
+    { type: 'text', text: 'یک متن جایگزین (alt) کوتاه فارسی برای این عکس بنویس.' },
+    { type: 'image_url', image_url: { url: `data:image/jpeg;base64,${jpeg.toString('base64')}` } },
+  ] }],
+})
+```
+
+- **JPEG or PNG only for `gemma-local`.** WebP (and AVIF) give
+  `400 Failed to load image or audio file`; convert first. Remote `http` image
+  URLs are not fetched either: send the bytes.
+- **Keep images small.** ~640 px on the long side is enough for alt text or a
+  caption; a 480 px photo cost ~190 prompt tokens and ~1.3 s on the GTX 1660.
+- **No PDF `file` parts on `gemma-local`.** Extract the text (e.g. `unpdf`,
+  `pypdf`) and send it as text; a scanned PDF needs a model that accepts files
+  (OpenRouter/Gemini) or its pages rendered to JPEG.
+- One GPU: send images one after another, not in parallel batches.
+- For app keys that only ask for JSON (alt text, tags): server tools **None**,
+  tool hints **off**, so the proxy adds nothing to the prompt.
+
+Example in use: DecoRay's alt-text suggestion (`src/server/ai/image-alt.ts`).
+
 ### OpenCode
 
 The provider in `~/.config/opencode/opencode.json` (here its id is `homelab`):
@@ -240,6 +274,8 @@ them (keys set to *All models* get them automatically).
 | Provider *no API key* | Set the key on the Providers page (stored in `data/provider-keys.env`). |
 | Answers arrive all at once instead of streaming | Client sent `stream: false`, or something between client and Coolify buffers. `curl -N` with `"stream": true` shows whether chunks come live. |
 | `llm.bp` doesn't resolve | MikroTik static DNS: `llm.bp` and `llm-admin.bp` → `192.168.10.4`. |
+| `400 Failed to load image or audio file` | `gemma-local` got a WebP/AVIF image or a PDF `file` part. Send JPEG/PNG; send PDF text as text (see *Images (vision)*). |
+| A client keeps getting `401` and you don't know which | The log has a `denied 401 … ip=… host=… ua=…` line per refusal. `ip=10.0.1.1` = a container on the Coolify host itself (LAN clients show their own IP). |
 | `/health` OK but every `/v1` call fails | Expected without a key — `/health` is open on purpose (Uptime Kuma). |
 | Forgot the admin password | No reset in the panel. Stop the app, delete the `admin` row from `data/stats.db` (`sqlite3 stats.db "DELETE FROM admin; DELETE FROM sessions;"`), start it, and set up again — keys and stats stay. |
 
