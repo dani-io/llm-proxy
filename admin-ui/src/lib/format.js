@@ -77,3 +77,21 @@ export function formatUptime(s) {
   if (h) return `${h}h ${m}m`
   return `${m}m`
 }
+
+/** Estimated USD: 0 → '$0', 0.004 → '<$0.01', 1.234 → '$1.23', 123.4 → '$123'. */
+export function formatCost(usd) {
+  const v = Number(usd ?? 0)
+  if (!v) return '$0'
+  if (v < 0.01) return '<$0.01'
+  if (v < 100) return `$${v.toFixed(2)}`
+  return `$${Math.round(v).toLocaleString()}`
+}
+
+/** "$0.75 / $3.75" per 1M tokens, 'free' for 0/0, null without a price. */
+export function formatPrice(price) {
+  const i = price?.input, o = price?.output
+  if (i === null || i === undefined || o === null || o === undefined) return null
+  if (!i && !o) return 'free'
+  const f = (x) => `$${Number(x).toLocaleString(undefined, { maximumFractionDigits: 4 })}`
+  return `${f(i)} / ${f(o)}`
+}

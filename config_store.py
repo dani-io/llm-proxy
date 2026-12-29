@@ -87,6 +87,9 @@ def view() -> dict:
             "tools": m.get("tools", True),
             "fallback": m.get("fallback"),
             "description": m.get("description", ""),
+            "price": {"input": (m.get("price") or {}).get("input"),
+                      "output": (m.get("price") or {}).get("output")},
+            "external": reg.models[alias].external if alias in reg.models else None,
             "active": alias in reg.models,
             "skipped_reason": reg.skipped["models"].get(alias),
             "used_as_fallback_by": [a for a, o in raw["models"].items() if o.get("fallback") == alias],
@@ -132,6 +135,16 @@ def validate(raw: dict) -> list[str]:
             errs.append(f"model {alias}: provider {m.get('provider')!r} does not exist")
         if not str(m.get("model") or "").strip():
             errs.append(f"model {alias}: upstream model id is empty")
+        price = m.get("price")
+        if price is not None:
+            if not isinstance(price, dict):
+                errs.append(f"model {alias}: price must be a mapping with input and output")
+            else:
+                for side in ("input", "output"):
+                    v = price.get(side)
+                    if v is not None and (isinstance(v, bool) or not isinstance(v, (int, float))
+                                          or not 0 <= v <= 10000):
+                        errs.append(f"model {alias}: price.{side} must be a number 0–10000 (USD per 1M tokens)")
         fb = m.get("fallback")
         if fb is not None:
             if fb == alias:
@@ -177,6 +190,10 @@ def _clean(raw: dict) -> dict:
             q["tools"] = False
         if m.get("fallback"):
             q["fallback"] = m["fallback"]
+        price = {k: v for k, v in (m.get("price") or {}).items()
+                 if k in ("input", "output") and v is not None}
+        if price:
+            q["price"] = price
         if m.get("external") is not None:
             q["external"] = bool(m["external"])
         if m.get("description"):

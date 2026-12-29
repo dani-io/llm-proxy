@@ -3,7 +3,7 @@ import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxi
 import { api } from '../lib/api'
 import { useApiData } from '../hooks/useApiData'
 import { AXIS_TEXT, GRID, SERIES, colorMap } from '../lib/colors'
-import { formatCompact, formatMs, formatNumber, formatRelative } from '../lib/format'
+import { formatCompact, formatCost, formatMs, formatNumber, formatRelative } from '../lib/format'
 import { Segmented } from '../components/Badges'
 import { Button, Card, EmptyState, ErrorState, LoadingState, PageHeader, RefreshIcon } from '../components/ui'
 
@@ -119,16 +119,22 @@ function ChartCard({ title, subtitle, legend, children }) {
 
 function ModelTable({ rows, colors }) {
   if (!rows.length) return null
+  const cost = rows.reduce((s, r) => s + (r.cost || 0), 0)
+  const unpriced = rows.filter((r) => r.unpriced).map((r) => r.model)
   return (
     <Card className="overflow-hidden">
-      <div className="border-b border-slate-200 px-5 py-3.5">
+      <div className="flex flex-wrap items-baseline justify-between gap-2 border-b border-slate-200 px-5 py-3.5">
         <h2 className="text-sm font-semibold text-slate-900">By model</h2>
+        <p className="text-xs text-slate-500">
+          Estimated cost ≈ <span className="font-semibold tabular-nums text-slate-900">{formatCost(cost)}</span>
+          {unpriced.length ? <span className="text-amber-700"> · no price: {unpriced.join(', ')}</span> : null}
+        </p>
       </div>
       <div className="overflow-x-auto">
         <table className="min-w-full text-sm">
           <thead className="bg-slate-50 text-left text-xs text-slate-500">
             <tr>
-              {['Model', 'Requests', 'Errors', 'Fallbacks', 'Input tok', 'Output tok', 'Avg latency', 'Last used'].map((h, i) => (
+              {['Model', 'Requests', 'Errors', 'Fallbacks', 'Input tok', 'Output tok', 'Cost', 'Avg latency', 'Last used'].map((h, i) => (
                 <th key={h} className={`px-4 py-2 font-medium whitespace-nowrap ${i ? 'text-right' : ''}`}>{h}</th>
               ))}
             </tr>
@@ -147,6 +153,9 @@ function ModelTable({ rows, colors }) {
                 <td className="px-4 py-2.5 text-right tabular-nums text-slate-500">{formatNumber(r.fallbacks)}</td>
                 <td className="px-4 py-2.5 text-right tabular-nums text-slate-900">{formatNumber(r.prompt_tokens)}</td>
                 <td className="px-4 py-2.5 text-right tabular-nums text-slate-900">{formatNumber(r.completion_tokens)}</td>
+                <td className="px-4 py-2.5 text-right tabular-nums text-slate-900">
+                  {r.unpriced ? <span className="text-amber-700" title="This model has no price (Models page)">—</span> : `≈ ${formatCost(r.cost)}`}
+                </td>
                 <td className="px-4 py-2.5 text-right tabular-nums text-slate-900">{formatMs(r.avg_latency_ms)}</td>
                 <td className="px-4 py-2.5 text-right whitespace-nowrap text-slate-500">{formatRelative(r.last_ts)}</td>
               </tr>

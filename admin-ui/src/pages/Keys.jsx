@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { api } from '../lib/api'
 import { copyText } from '../lib/clipboard'
-import { formatCompact, formatNumber, formatRelative } from '../lib/format'
+import { formatCompact, formatCost, formatNumber, formatRelative } from '../lib/format'
 import { useApiData } from '../hooks/useApiData'
 import { useToast } from '../components/toast-context'
 import { ConfirmDialog } from '../components/ConfirmDialog'
@@ -60,7 +60,16 @@ function tokensInput(n) {
   return String(n)
 }
 
-function UsageBar({ used, limit, label }) {
+function CostLine({ cost, unpriced }) {
+  return (
+    <p className="mt-0.5 text-xs tabular-nums text-slate-500"
+      title={`Estimated from each model's price${unpriced ? `; ${unpriced} request(s) on models without a price are not counted` : ''}`}>
+      ≈ {formatCost(cost)}{unpriced ? <span className="text-amber-700">+</span> : null}
+    </p>
+  )
+}
+
+function UsageBar({ used, limit, label, cost, unpriced }) {
   if (!limit) {
     return (
       <div className="min-w-32">
@@ -69,6 +78,7 @@ function UsageBar({ used, limit, label }) {
           <span className="font-semibold tabular-nums">{formatCompact(used)}</span>
           <span className="text-slate-400"> · no limit</span>
         </p>
+        {cost !== undefined && <CostLine cost={cost} unpriced={unpriced} />}
       </div>
     )
   }
@@ -84,6 +94,7 @@ function UsageBar({ used, limit, label }) {
       <div className="mt-1 h-1.5 w-full overflow-hidden rounded-full bg-slate-100">
         <div className={`h-full ${color}`} style={{ width: `${pct}%` }} />
       </div>
+      {cost !== undefined && <CostLine cost={cost} unpriced={unpriced} />}
     </div>
   )
 }
@@ -522,6 +533,8 @@ function ProjectUsage({ data }) {
       month_requests: o.month_requests,
       month_tokens: o.month_tokens,
       month_errors: o.month_errors,
+      month_cost: o.month_cost,
+      month_unpriced: o.month_unpriced,
       last_ts: o.last_ts,
       by_model: o.by_model,
     })),
@@ -532,7 +545,8 @@ function ProjectUsage({ data }) {
       <div className="border-b border-slate-100 px-5 py-4">
         <h2 className="text-sm font-semibold text-slate-900">Usage by project</h2>
         <p className="mt-0.5 text-xs text-slate-500">
-          Tokens are input + output. Days follow Tehran time; 30 days includes today.
+          Tokens are input + output. Days follow Tehran time; 30 days includes today. Cost is an estimate from
+          each model's price (Models page); + means some requests used a model without a price.
         </p>
       </div>
       {rows.length === 0 ? (
@@ -546,6 +560,7 @@ function ProjectUsage({ data }) {
                 <th className="px-3 py-2.5 text-right">Today</th>
                 <th className="px-3 py-2.5 text-right">7 days</th>
                 <th className="px-3 py-2.5 text-right">30 days</th>
+                <th className="px-3 py-2.5 text-right">Cost (30d)</th>
                 <th className="px-3 py-2.5 text-right">Requests (30d)</th>
                 <th className="px-3 py-2.5 text-right">Errors</th>
                 <th className="px-3 py-2.5">Models (30d)</th>
@@ -568,13 +583,16 @@ function ProjectUsage({ data }) {
                   <td className="px-3 py-2.5 text-right tabular-nums" title={formatNumber(r.month_tokens)}>
                     {formatCompact(r.month_tokens)}
                   </td>
+                  <td className="px-3 py-2.5 text-right tabular-nums">
+                    ≈ {formatCost(r.month_cost)}{r.month_unpriced ? <span className="text-amber-700" title={`${r.month_unpriced} request(s) on models without a price`}>+</span> : null}
+                  </td>
                   <td className="px-3 py-2.5 text-right tabular-nums">{formatNumber(r.month_requests)}</td>
                   <td className="px-3 py-2.5 text-right tabular-nums text-slate-500">{r.month_errors || 0}</td>
                   <td className="px-3 py-2.5 text-xs text-slate-600">
                     {(r.by_model ?? []).map((m) => (
                       <span key={m.model ?? '?'} className="mr-2 whitespace-nowrap">
                         <span className="font-mono">{m.model ?? '—'}</span>{' '}
-                        <span className="text-slate-400">{formatCompact(m.tokens)}</span>
+                        <span className="text-slate-400">{formatCompact(m.tokens)}{m.cost ? ` · ${formatCost(m.cost)}` : ''}</span>
                       </span>
                     ))}
                   </td>
@@ -741,8 +759,10 @@ export default function Keys() {
                   </div>
 
                   <div className="grid shrink-0 grid-cols-2 gap-x-6 gap-y-3 text-xs text-slate-500 sm:grid-cols-4 xl:w-[36rem]">
-                    <UsageBar used={key.usage.today_tokens} limit={key.daily_tokens} label="Tokens today" />
-                    <UsageBar used={key.usage.month_tokens} limit={key.monthly_tokens} label="Tokens · 30 days" />
+                    <UsageBar used={key.usage.today_tokens} limit={key.daily_tokens} label="Tokens today"
+                      cost={key.usage.today_cost} unpriced={key.usage.today_unpriced} />
+                    <UsageBar used={key.usage.month_tokens} limit={key.monthly_tokens} label="Tokens · 30 days"
+                      cost={key.usage.month_cost} unpriced={key.usage.month_unpriced} />
                     <div>
                       <p className="text-slate-400">Expires</p>
                       <p className={`text-sm ${key.expired ? 'text-amber-700' : 'text-slate-700'}`}>{expiryLabel(key)}</p>

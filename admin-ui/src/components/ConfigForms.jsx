@@ -250,17 +250,39 @@ export function ModelForm({ model, preset, config, onClose, onSaved }) {
   const [tools, setTools] = useState(init.tools ?? true)
   const [fallback, setFallback] = useState(init.fallback ?? (editing ? '' : config.active_default ?? ''))
   const [description, setDescription] = useState(init.description ?? '')
+  const [priceIn, setPriceIn] = useState(init.price?.input ?? '')
+  const [priceOut, setPriceOut] = useState(init.price?.output ?? '')
+  const [lookup, setLookup] = useState({ busy: false, note: '' })
   const { busy, error, run } = useSubmit(onSaved, onClose, editing ? `Saved ${alias}` : `Added ${alias}`)
 
   const aliasErr = alias && !ALIAS_RE.test(alias) ? 'Letters, digits and . _ : - only' : ''
   const taken = !editing && config.models.some((m) => m.alias === alias) ? 'A model with this name exists — edit it instead' : ''
   const fallbacks = config.models.filter((m) => m.alias !== alias)
   const prov = config.providers.find((p) => p.name === provider)
+  const isOpenRouter = /openrouter\.ai/.test(prov?.base_url ?? '')
+  const num = (v) => (v === '' || v === null || v === undefined ? null : Number(v))
+  const priceErr = [priceIn, priceOut].some((v) => v !== '' && v !== null && !(Number(v) >= 0))
+    ? 'Prices are numbers ≥ 0' : (priceIn === '') !== (priceOut === '') ? 'Give both prices, or neither' : ''
+
+  const fetchPrice = async () => {
+    setLookup({ busy: true, note: '' })
+    try {
+      const p = await api.lookupPrice(alias.trim())
+      setPriceIn(p.input)
+      setPriceOut(p.output)
+      setLookup({ busy: false, note: `From ${p.source}. Save to keep it.` })
+    } catch (err) {
+      setLookup({ busy: false, note: err.message })
+    }
+  }
 
   const submit = (e) => {
     e.preventDefault()
-    if (aliasErr || taken) return
-    run(() => api.saveModel(alias.trim(), { provider, model: upstream.trim(), tools, fallback: fallback || null, description }))
+    if (aliasErr || taken || priceErr) return
+    run(() => api.saveModel(alias.trim(), {
+      provider, model: upstream.trim(), tools, fallback: fallback || null, description,
+      price_input: num(priceIn), price_output: num(priceOut),
+    }))
   }
 
   return (
@@ -268,7 +290,7 @@ export function ModelForm({ model, preset, config, onClose, onSaved }) {
       footer={
         <>
           <Button variant="secondary" onClick={onClose} disabled={busy}>Cancel</Button>
-          <Button type="submit" form="model-form" loading={busy} disabled={!alias || !upstream || !provider || Boolean(aliasErr || taken)}>
+          <Button type="submit" form="model-form" loading={busy} disabled={!alias || !upstream || !provider || Boolean(aliasErr || taken || priceErr)}>
             {editing ? 'Save' : 'Add model'}
           </Button>
         </>
@@ -298,6 +320,19 @@ export function ModelForm({ model, preset, config, onClose, onSaved }) {
         </Field>
         <Field label="Description" htmlFor="md-desc">
           <input id="md-desc" dir="auto" value={description} onChange={(e) => setDescription(e.target.value)} maxLength={300} placeholder="Optional note shown in the panel and /v1/models" className={inputClass} />
+        </Field>
+        <Field label="Price (USD per 1M tokens)" htmlFor="md-price-in" error={priceErr}
+          hint={lookup.note || ((model?.external ?? prov?.external)
+            ? 'Used to estimate cost per key and model. Empty = unknown. Past requests without a cost get one when you add a price; later changes apply to new requests only.'
+            : 'LAN model: counts as free when empty.')}>
+          <div className="flex items-center gap-2">
+            <input id="md-price-in" type="number" min="0" step="any" dir="ltr" value={priceIn} onChange={(e) => setPriceIn(e.target.value)} placeholder="input" className={`${inputClass} w-28`} />
+            <span className="text-slate-400">/</span>
+            <input id="md-price-out" type="number" min="0" step="any" dir="ltr" value={priceOut} onChange={(e) => setPriceOut(e.target.value)} placeholder="output" className={`${inputClass} w-28`} />
+            {isOpenRouter && editing && (
+              <Button variant="secondary" onClick={fetchPrice} loading={lookup.busy} className="whitespace-nowrap">Fetch from OpenRouter</Button>
+            )}
+          </div>
         </Field>
         <label className="flex items-start gap-2 text-sm text-slate-700">
           <input type="checkbox" checked={tools} onChange={(e) => setTools(e.target.checked)} className={`${checkbox} mt-0.5`} />

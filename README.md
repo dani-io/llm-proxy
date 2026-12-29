@@ -67,12 +67,29 @@ the model API:
 - **Dashboard** — today's requests, errors, tokens, latency; model and provider health
 - **Chat** — a chat UI for Daniel, also on its own domain `http://chat.bp` (see below)
 - **API Keys** — one key per project: allowed models, token limits (Tehran day /
-  last 30 days), expiry, rotate; usage per project and per model
-- **Models** — health, usage, and a one-click test call per model
+  last 30 days), expiry, rotate; usage and estimated cost per project and per model
+- **Models** — health, usage, price, and a one-click test call per model
 - **Providers** — health, key hint, and *Check now* (`GET /models`, no quota) with
   a searchable list of upstream model ids
-- **Usage** — requests per model and tokens over 24h / 7d / 30d / 90d
+- **Usage** — requests per model and tokens over 24h / 7d / 30d / 90d, with estimated cost
 - **Requests** — the request log (metadata only — prompts are never stored here)
+
+### Cost estimates
+
+Each model can have a price in USD per 1M input and output tokens (*Models →
+Edit*, or `price: {input: 0.75, output: 3.75}` in `providers.yaml`). OpenRouter
+models get a *Fetch from OpenRouter* button that reads the price from its model
+list. A LAN model without a price counts as free; an external one without a
+price stays unknown and is marked `+` / *no price* in the panel.
+
+- Every request stores its cost (`requests.cost`) when it is logged, from the
+  price at that moment. A later price change affects only new requests, so
+  history stays right when a provider changes its rates.
+- Giving a price to a model fills in the cost of its earlier requests that had
+  none (also at startup).
+- It is an **estimate**: cached-input discounts, long-context tiers and other
+  billing details are not modelled. Thinking tokens are counted as output, as
+  providers bill them.
 
 The first visit creates the single admin account. Data lives in
 `data/stats.db` (SQLite, 90-day retention). Health comes from real traffic

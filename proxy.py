@@ -47,7 +47,7 @@ log = logging.getLogger("llm-proxy")
 BUDGET_MSG = ("You have used all tool call budget. Provide your final answer "
               "now based on the information gathered so far.")
 
-app = FastAPI(title="llm-proxy", version="0.5.6")
+app = FastAPI(title="llm-proxy", version="0.6.0")
 
 
 class UpstreamError(Exception):
@@ -68,6 +68,7 @@ class Rec:
         self.tool_events = False            # admin chat: announce server tool calls in the stream
         self.tools: list[str] = []
         self.first_model: str | None = None
+        self.model: Model | None = None     # the model that finally served it
 
     def served_by(self, model: Model) -> None:
         if self.first_model is None:
@@ -75,6 +76,7 @@ class Rec:
         if model.alias != self.first_model:
             self.d["fallback"] = 1
         self.d["model"], self.d["provider"] = model.alias, model.provider.name
+        self.model = model
 
     def add_usage(self, usage: dict | None) -> None:
         if usage:
@@ -91,6 +93,8 @@ class Rec:
     def save(self) -> None:
         self.d["latency_ms"] = int((time.monotonic() - self.t0) * 1000)
         self.d["tools"] = ",".join(self.tools) or None
+        if self.model:
+            self.d["cost"] = self.model.cost(self.d["prompt_tokens"], self.d["completion_tokens"])
         try:
             store().log_request(self.d)
         except Exception:
@@ -100,8 +104,16 @@ class Rec:
 # ─── Info endpoints ───────────────────────────────────────────
 @app.on_event("startup")
 async def _startup():
-    get_registry()
-    store()
+    fill_costs()
+
+
+def fill_costs() -> None:
+    """Price logged requests that have no cost yet (new prices, old rows)."""
+    prices = {m.alias: (m.price_in, m.price_out) for m in get_registry().models.values()
+              if m.price_in is not None and m.price_out is not None}
+    n = store().fill_costs(prices)
+    if n:
+        log.info("priced %d earlier request(s)", n)
 
 
 @app.get("/health")

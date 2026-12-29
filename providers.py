@@ -44,6 +44,14 @@ class Model:
     fallback: str | None = None        # alias to try if this one fails
     external: bool = False             # data leaves the LAN
     description: str = ""
+    price_in: float | None = None      # USD per 1M input tokens; None = unknown
+    price_out: float | None = None     # USD per 1M output tokens
+
+    def cost(self, prompt_tokens: int, completion_tokens: int) -> float | None:
+        """Estimated USD for a request, or None when this model has no price."""
+        if self.price_in is None or self.price_out is None:
+            return None
+        return (prompt_tokens * self.price_in + completion_tokens * self.price_out) / 1e6
 
 
 class Registry:
@@ -128,14 +136,20 @@ def load_registry(path: str | None = None) -> Registry:
             log.warning("model %r: provider %r unavailable — skipped", alias, m.get("provider"))
             skipped["models"][alias] = f"provider {m.get('provider')!r} is inactive"
             continue
+        external = bool(m.get("external", not _is_lan(prov.base_url)))
+        price = m.get("price") or {}
+        # A LAN model without a price costs nothing; an external one is unknown.
+        default = None if external else 0.0
         models[alias] = Model(
             alias=alias,
             provider=prov,
             upstream_model=m.get("model", alias),
             tools=bool(m.get("tools", True)),
             fallback=m.get("fallback"),
-            external=bool(m.get("external", not _is_lan(prov.base_url))),
+            external=external,
             description=m.get("description", ""),
+            price_in=_price(price.get("input"), default),
+            price_out=_price(price.get("output"), default),
         )
 
     if not models:
@@ -172,6 +186,13 @@ def reload_registry() -> Registry:
     global _registry
     _registry = load_registry()
     return _registry
+
+
+def _price(value, default: float | None) -> float | None:
+    try:
+        return default if value is None else max(0.0, float(value))
+    except (TypeError, ValueError):
+        return default
 
 
 def _is_lan(url: str) -> bool:

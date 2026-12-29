@@ -74,7 +74,7 @@ CREATE TABLE IF NOT EXISTS api_keys (
 
 COLUMNS = ("ts", "requested", "model", "provider", "stream", "status", "fallback",
            "latency_ms", "ttft_ms", "prompt_tokens", "completion_tokens", "turns",
-           "tool_calls", "tools", "error", "client", "source", "key_id")
+           "tool_calls", "tools", "error", "client", "source", "key_id", "cost")
 
 KEY_FIELDS = ("name", "models", "allowed_tools", "tool_hints", "daily_tokens", "monthly_tokens",
               "expires_at", "active", "note")
@@ -97,6 +97,8 @@ class Store:
         if "key_id" not in cols:   # pre-keys DB: older rows keep key_id NULL
             self.db.execute("ALTER TABLE requests ADD COLUMN key_id INTEGER")
         self.db.execute("CREATE INDEX IF NOT EXISTS idx_requests_key_ts ON requests(key_id, ts)")
+        if "cost" not in cols:     # estimated USD; NULL = model had no price
+            self.db.execute("ALTER TABLE requests ADD COLUMN cost REAL")
         cols = {r["name"] for r in self.db.execute("PRAGMA table_info(api_keys)")}
         if "allowed_tools" not in cols:
             # on/off -> list: a key with server tools off gets an empty list; on stays NULL (= all)
@@ -114,6 +116,18 @@ class Store:
                 row)
         if time.time() - self._last_purge > 6 * 3600:
             self.purge()
+
+    def fill_costs(self, prices: dict[str, tuple[float, float]]) -> int:
+        """Price past requests that have no cost yet ({alias: (in, out)} per 1M).
+        Rows that already have a cost keep it, so a later price change only
+        affects new requests."""
+        n = 0
+        with self.lock:
+            for alias, (p_in, p_out) in prices.items():
+                n += self.db.execute(
+                    """UPDATE requests SET cost = (prompt_tokens * ? + completion_tokens * ?) / 1e6
+                       WHERE model = ? AND cost IS NULL""", (p_in, p_out, alias)).rowcount
+        return n
 
     def purge(self) -> None:
         cutoff = time.time() - config.STATS_RETENTION_DAYS * 86400
@@ -135,7 +149,9 @@ class Store:
                    COALESCE(SUM(tool_calls), 0)               AS tool_calls,
                    COALESCE(SUM(prompt_tokens), 0)            AS prompt_tokens,
                    COALESCE(SUM(completion_tokens), 0)        AS completion_tokens,
-                   CAST(AVG(CASE WHEN status != 'error' THEN latency_ms END) AS INTEGER) AS avg_latency_ms
+                   CAST(AVG(CASE WHEN status != 'error' THEN latency_ms END) AS INTEGER) AS avg_latency_ms,
+                   COALESCE(SUM(cost), 0)                     AS cost,
+                   COALESCE(SUM(cost IS NULL AND prompt_tokens + completion_tokens > 0), 0) AS unpriced
             FROM requests WHERE ts >= ? AND source != 'test'""", (since,))[0]
         return row
 
@@ -148,7 +164,9 @@ class Store:
                    SUM(prompt_tokens)                         AS prompt_tokens,
                    SUM(completion_tokens)                     AS completion_tokens,
                    CAST(AVG(CASE WHEN status != 'error' THEN latency_ms END) AS INTEGER) AS avg_latency_ms,
-                   MAX(ts)                                    AS last_ts
+                   MAX(ts)                                    AS last_ts,
+                   COALESCE(SUM(cost), 0)                     AS cost,
+                   SUM(cost IS NULL AND prompt_tokens + completion_tokens > 0) AS unpriced
             FROM requests WHERE ts >= ? AND source != 'test'
             GROUP BY model ORDER BY requests DESC""", (since,))
 
@@ -255,7 +273,12 @@ class Store:
                    SUM(prompt_tokens)                                       AS month_prompt_tokens,
                    SUM(completion_tokens)                                   AS month_completion_tokens,
                    SUM(status = 'error')                                    AS month_errors,
-                   MAX(ts)                                                  AS last_ts
+                   MAX(ts)                                                  AS last_ts,
+                   COALESCE(SUM(CASE WHEN ts >= :d THEN cost END), 0)       AS today_cost,
+                   COALESCE(SUM(CASE WHEN ts >= :w THEN cost END), 0)       AS week_cost,
+                   COALESCE(SUM(cost), 0)                                   AS month_cost,
+                   SUM(ts >= :d AND cost IS NULL AND prompt_tokens + completion_tokens > 0) AS today_unpriced,
+                   SUM(cost IS NULL AND prompt_tokens + completion_tokens > 0) AS month_unpriced
             FROM requests WHERE ts >= :m AND source != 'test'
             GROUP BY COALESCE(key_id, 0)""", {"d": day, "w": week, "m": month})
         return {r["key_id"]: r for r in rows}
@@ -265,11 +288,13 @@ class Store:
         out: dict[int, list[dict]] = {}
         for r in self._all("""
                 SELECT COALESCE(key_id, 0) AS key_id, model, COUNT(*) AS requests,
-                       SUM(prompt_tokens + completion_tokens) AS tokens
+                       SUM(prompt_tokens + completion_tokens) AS tokens,
+                       SUM(cost) AS cost
                 FROM requests WHERE ts >= ? AND source != 'test'
                 GROUP BY COALESCE(key_id, 0), model ORDER BY requests DESC""", (since,)):
             out.setdefault(r["key_id"], []).append(
-                {"model": r["model"], "requests": r["requests"], "tokens": r["tokens"] or 0})
+                {"model": r["model"], "requests": r["requests"], "tokens": r["tokens"] or 0,
+                 "cost": r["cost"]})
         return out
 
     # ── admin auth ──────────────────────────────────────────

@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { api } from '../lib/api'
 import { useApiData } from '../hooks/useApiData'
-import { formatMs, formatNumber, formatRelative, isRtl } from '../lib/format'
+import { formatCost, formatMs, formatNumber, formatPrice, formatRelative, isRtl } from '../lib/format'
 import { HealthBadge, Tag } from '../components/Badges'
 import { ConfirmDialog } from '../components/ConfirmDialog'
 import { ModelForm } from '../components/ConfigForms'
@@ -153,6 +153,12 @@ export default function Models() {
                       <div><dt className="text-slate-500">Provider</dt><dd className="mt-0.5 font-mono text-slate-900">{m.provider}</dd></div>
                       <div><dt className="text-slate-500">Upstream id</dt><dd className="mt-0.5 truncate font-mono text-slate-900" title={m.model}>{m.model}</dd></div>
                       <div><dt className="text-slate-500">Fallback</dt><dd className="mt-0.5 font-mono text-slate-900">{m.fallback ?? '—'}</dd></div>
+                      <div><dt className="text-slate-500">Price / 1M (in / out)</dt>
+                        <dd className="mt-0.5 text-slate-900 tabular-nums">
+                          {formatPrice(m.price) ?? (m.external === false ? 'free (LAN)' : <span className="text-amber-700">not set</span>)}
+                          {u?.cost ? <span className="text-slate-500"> · {formatCost(u.cost)} / 24h</span> : null}
+                        </dd>
+                      </div>
                       <div><dt className="text-slate-500">Requests / 24h</dt><dd className="mt-0.5 text-slate-900 tabular-nums">{formatNumber(u?.requests)}{u?.errors ? <span className="text-red-600"> · {u.errors} err</span> : null}</dd></div>
                       <div><dt className="text-slate-500">Last success</dt><dd className="mt-0.5 text-slate-900">{h.last_ok ? formatRelative(h.last_ok) : '—'}</dd></div>
                       <div><dt className="text-slate-500">Last latency</dt><dd className="mt-0.5 text-slate-900 tabular-nums">{formatMs(h.latency_ms)}</dd></div>

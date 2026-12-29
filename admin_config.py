@@ -1,6 +1,7 @@
 """Admin endpoints that change providers.yaml / keys (phase 2)."""
 import asyncio
 
+import httpx
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field
 
@@ -8,6 +9,7 @@ import config_store as cs
 import health
 import keystore
 from providers import get_registry
+from proxy import fill_costs
 
 router = APIRouter(prefix="/api/config")
 _lock = asyncio.Lock()     # one writer at a time
@@ -32,6 +34,9 @@ class ModelBody(BaseModel):
     tools: bool = True
     fallback: str | None = None
     description: str = Field(default="", max_length=300)
+    # USD per 1M tokens; both empty = no price (an external model's cost stays unknown)
+    price_input: float | None = Field(default=None, ge=0, le=10000)
+    price_output: float | None = Field(default=None, ge=0, le=10000)
 
 
 class DefaultBody(BaseModel):
@@ -51,9 +56,11 @@ async def get_config():
 async def reload_config():
     async with _lock:
         try:
-            return cs.reload()
+            result = cs.reload()
         except cs.ConfigError as e:
             _fail(e)
+        fill_costs()
+        return result
 
 
 @router.put("/providers/{name}")
@@ -141,12 +148,50 @@ async def put_model(alias: str, body: ModelBody):
             "fallback": body.fallback or None,
             "description": body.description.strip(),
         }
+        price = {k: v for k, v in (("input", body.price_input), ("output", body.price_output))
+                 if v is not None}
+        if price:
+            raw["models"][alias]["price"] = price
+        else:
+            raw["models"][alias].pop("price", None)
         if not raw.get("default_model"):
             raw["default_model"] = alias
         try:
-            return cs.save(raw)
+            result = cs.save(raw)
         except cs.ConfigError as e:
             _fail(e)
+        fill_costs()
+        return result
+
+
+@router.get("/models/{alias}/price")
+async def lookup_price(alias: str):
+    """Price suggestion from the provider, where it publishes one (OpenRouter)."""
+    raw = cs.read_raw()
+    m = raw["models"].get(alias)
+    if not m:
+        raise HTTPException(404, f"Unknown model {alias}")
+    base = str((raw["providers"].get(m.get("provider")) or {}).get("base_url", "")).rstrip("/")
+    if "openrouter.ai" not in base:
+        raise HTTPException(422, "Only OpenRouter publishes prices through its API — enter this one by hand.")
+    upstream = m.get("model", alias)
+    try:
+        async with httpx.AsyncClient(timeout=20) as c:
+            r = await c.get(f"{base}/models")
+            r.raise_for_status()
+            data = r.json().get("data") or []
+    except (httpx.HTTPError, ValueError) as e:
+        raise HTTPException(502, f"Could not read OpenRouter's model list: {e}")
+    hit = next((d for d in data if d.get("id") == upstream), None)
+    if not hit:
+        raise HTTPException(404, f"OpenRouter does not list {upstream}")
+    p = hit.get("pricing") or {}
+    try:   # OpenRouter gives USD per token as strings
+        return {"input": round(float(p["prompt"]) * 1e6, 6),
+                "output": round(float(p["completion"]) * 1e6, 6),
+                "source": f"OpenRouter · {upstream}"}
+    except (KeyError, TypeError, ValueError):
+        raise HTTPException(502, f"OpenRouter gave no usable price for {upstream}")
 
 
 @router.delete("/models/{alias}")

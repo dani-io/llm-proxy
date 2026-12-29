@@ -49,6 +49,9 @@ models:
     model: deepseek/deepseek-chat-v3-0324:free
     fallback: gemma-local
     description: DeepSeek via OpenRouter free tier — prompts leave the LAN
+    # Optional: USD per 1M tokens, for cost estimates in the panel.
+    # LAN models without a price count as free; external ones stay unknown.
+    price: {input: 0, output: 0}
 
   # A model without tool-calling support: proxied as-is, no server tools.
   # some-chat-model:

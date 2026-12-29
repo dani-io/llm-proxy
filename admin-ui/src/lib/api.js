@@ -121,6 +121,7 @@ export const api = {
   setKey: (name, key) =>
     request(`/config/providers/${encodeURIComponent(name)}/key`, { method: 'PUT', body: { key } }),
   saveModel: (alias, body) => request(`/config/models/${encodeURIComponent(alias)}`, { method: 'PUT', body }),
+  lookupPrice: (alias) => request(`/config/models/${encodeURIComponent(alias)}/price`),
   deleteModel: (alias) => request(`/config/models/${encodeURIComponent(alias)}`, { method: 'DELETE' }),
   setDefault: (model) => request('/config/default', { method: 'PUT', body: { model } }),
 
