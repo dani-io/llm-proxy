@@ -31,6 +31,7 @@ import health
 from providers import Model, get_registry
 from stats import store
 from tools import TOOLS, hint_text
+import gemini_sig
 
 
 logging.basicConfig(
@@ -46,7 +47,7 @@ log = logging.getLogger("llm-proxy")
 BUDGET_MSG = ("You have used all tool call budget. Provide your final answer "
               "now based on the information gathered so far.")
 
-app = FastAPI(title="llm-proxy", version="0.5.5")
+app = FastAPI(title="llm-proxy", version="0.5.6")
 
 
 class UpstreamError(Exception):
@@ -185,6 +186,8 @@ def build_payload(model: Model, body: dict, messages: list, tools: list, stream:
     if model.external:
         skip.update(LLAMA_ONLY_FIELDS)
     payload = {k: v for k, v in body.items() if k not in skip}
+    if gemini_sig.is_gemini(model.provider.base_url):
+        messages = gemini_sig.restore(messages)
     payload.update(model=model.upstream_model, messages=messages, stream=stream)
     if tools:  # OpenAI-style APIs reject an empty tools array
         payload["tools"] = tools
@@ -262,6 +265,7 @@ async def call_chain(chain: list[Model], body: dict, messages: list, client_tool
             rec.served_by(model)
             rec.d["turns"] += 1
             rec.add_usage(data.get("usage"))
+            gemini_sig.remember(data["choices"][0]["message"].get("tool_calls"))
             return i, data, server_names
         except UpstreamError as e:
             log.warning("upstream failed: %s", e)
@@ -387,6 +391,8 @@ def stream_turns(body: dict, chain: list[Model], rec: Rec):
                                                 "function": {"name": "", "arguments": ""}})
                                             if tc.get("id"):
                                                 slot["id"] = tc["id"]
+                                            if tc.get("extra_content"):
+                                                slot["extra_content"] = tc["extra_content"]
                                             f = tc.get("function") or {}
                                             slot["function"]["name"] += f.get("name") or ""
                                             slot["function"]["arguments"] += f.get("arguments") or ""
@@ -426,6 +432,7 @@ def stream_turns(body: dict, chain: list[Model], rec: Rec):
                 if not acc:
                     break                       # final answer streamed
                 calls = [acc[k] for k in sorted(acc)]
+                gemini_sig.remember(calls)
                 names = {c["function"]["name"] for c in calls}
                 if not names <= server_names:
                     log.info("client tool call(s) %s -> returned to client", names - server_names)
