@@ -47,7 +47,7 @@ log = logging.getLogger("llm-proxy")
 BUDGET_MSG = ("You have used all tool call budget. Provide your final answer "
               "now based on the information gathered so far.")
 
-app = FastAPI(title="llm-proxy", version="0.6.1")
+app = FastAPI(title="llm-proxy", version="0.6.2")
 
 
 class UpstreamError(Exception):
@@ -65,7 +65,7 @@ class Rec:
                   "completion_tokens": 0, "turns": 0, "tool_calls": 0,
                   "client": client, "source": source, "key_id": key_id}
         self.allowed_tools = allowed_tools  # server tools this key may use; None = all
-        self.tool_events = False            # admin chat: announce server tool calls in the stream
+        self.tool_events = False            # announce server tool calls in the stream (admin chat, or asked by header)
         self.tools: list[str] = []
         self.first_model: str | None = None
         self.model: Model | None = None     # the model that finally served it
@@ -326,6 +326,7 @@ def sse(obj) -> str:
 
 
 TOOL_EVENT_MAX_CHARS = 4000
+TOOL_EVENTS_HEADER = "X-LLMProxy-Tool-Events"
 
 
 def call_slot(acc: dict, current: dict, tc: dict) -> dict:
@@ -347,8 +348,8 @@ def stream_turns(body: dict, chain: list[Model], rec: Rec):
     """SSE lines for a streamed request (an async generator). Every turn is streamed from upstream. Content chunks go to the client
     live; tool-call chunks are held back. If all held calls are server tools
     they are executed and the loop continues; otherwise they are flushed to
-    the client (client tools). With rec.tool_events (the admin chat only, never
-    the public API) each server tool call is also announced as an extra
+    the client (client tools). With rec.tool_events (the admin chat, or a client
+    that sends TOOL_EVENTS_HEADER) each server tool call is also announced as an extra
     `{"llmproxy_tool": {...}}` chunk: once when it starts, once with its result."""
     client_wants_usage = bool((body.get("stream_options") or {}).get("include_usage"))
 
@@ -512,6 +513,8 @@ async def chat_completions(request: Request):
     chain, rec = prepare(caller, body, apikeys.client_ip(request))
 
     if body.get("stream"):
+        # Opt-in by header, so that ordinary OpenAI clients never see the extra chunks.
+        rec.tool_events = request.headers.get(TOOL_EVENTS_HEADER) == "1"
         return await handle_stream(body, chain, rec)
     try:
         return JSONResponse(await handle_non_stream(body, chain, rec))
