@@ -105,7 +105,9 @@ also sits in the panel's menu as **Chat**). It uses the admin login.
   the key (request source `chat`). Pick the model per message.
 - Answers stream; server tool calls appear as cards with their arguments and
   result (an extra `llmproxy_tool` event; an API client gets it in a streamed
-  answer only when it sends the header `X-LLMProxy-Tool-Events: 1`).
+  answer only when it sends the header `X-LLMProxy-Tool-Events: 1`). Another
+  header, `X-LLMProxy-Server-Tools: calculate,get_datetime`, limits one request
+  to those of the key's server tools, e.g. to keep private text off the web.
 - Markdown with per-paragraph text direction, so Persian and English mix
   correctly; Vazirmatn is bundled. Stop, regenerate, copy, rename, delete, and
   an optional system prompt per conversation.

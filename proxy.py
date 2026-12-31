@@ -16,6 +16,7 @@ Design:
     daily / 30-day token limits; fallback stays within the key's models
   - Every request is logged (metadata only, with its key) for the admin panel (admin.py)
 """
+import dataclasses
 import json
 import logging
 import time
@@ -47,7 +48,7 @@ log = logging.getLogger("llm-proxy")
 BUDGET_MSG = ("You have used all tool call budget. Provide your final answer "
               "now based on the information gathered so far.")
 
-app = FastAPI(title="llm-proxy", version="0.6.2")
+app = FastAPI(title="llm-proxy", version="0.6.3")
 
 
 class UpstreamError(Exception):
@@ -327,6 +328,16 @@ def sse(obj) -> str:
 
 TOOL_EVENT_MAX_CHARS = 4000
 TOOL_EVENTS_HEADER = "X-LLMProxy-Tool-Events"
+SERVER_TOOLS_HEADER = "X-LLMProxy-Server-Tools"
+
+
+def limit_tools(caller, header: str | None):
+    """The caller with only the server tools named in the header (comma-separated;
+    empty = none) for this request. It can only take tools away from the key."""
+    if header is None:
+        return caller
+    names = {n.strip() for n in header.split(",") if n.strip()}
+    return dataclasses.replace(caller, tools=frozenset(n for n in names if caller.allows_tool(n)))
 
 
 def call_slot(acc: dict, current: dict, tc: dict) -> dict:
@@ -510,6 +521,7 @@ async def chat_completions(request: Request):
         body = await request.json()
     except ValueError:
         raise apikeys.ApiError(400, "Request body is not valid JSON.", "invalid_json")
+    caller = limit_tools(caller, request.headers.get(SERVER_TOOLS_HEADER))
     chain, rec = prepare(caller, body, apikeys.client_ip(request))
 
     if body.get("stream"):
