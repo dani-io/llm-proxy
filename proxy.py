@@ -47,7 +47,7 @@ log = logging.getLogger("llm-proxy")
 BUDGET_MSG = ("You have used all tool call budget. Provide your final answer "
               "now based on the information gathered so far.")
 
-app = FastAPI(title="llm-proxy", version="0.6.0")
+app = FastAPI(title="llm-proxy", version="0.6.1")
 
 
 class UpstreamError(Exception):
@@ -328,6 +328,21 @@ def sse(obj) -> str:
 TOOL_EVENT_MAX_CHARS = 4000
 
 
+def call_slot(acc: dict, current: dict, tc: dict) -> dict:
+    """The accumulated call that a streamed piece belongs to. Pieces normally share
+    an index, but Gemini sends parallel calls complete, all with index 0 and each
+    with its own id, so a new id also starts a new call. The piece's index is
+    corrected too: clients that receive it would merge the calls the same way."""
+    index = tc.get("index") or 0
+    slot = acc.get(current.get(index))
+    if slot is None or (tc.get("id") and slot["id"] and tc["id"] != slot["id"]):
+        current[index] = len(acc)
+        slot = acc[len(acc)] = {"id": None, "type": "function",
+                                "function": {"name": "", "arguments": ""}}
+    tc["index"] = current[index]
+    return slot
+
+
 def stream_turns(body: dict, chain: list[Model], rec: Rec):
     """SSE lines for a streamed request (an async generator). Every turn is streamed from upstream. Content chunks go to the client
     live; tool-call chunks are held back. If all held calls are server tools
@@ -353,6 +368,7 @@ def stream_turns(body: dict, chain: list[Model], rec: Rec):
                     tools, server_names = ([], set()) if final_turn else merge_tools(model, client_tools, rec.allowed_tools)
                     payload = build_payload(model, body, messages, tools, True)
                     acc: dict[int, dict] = {}   # index -> accumulated tool call
+                    current: dict[int, int] = {}  # upstream index -> index in acc
                     held: list[str] = []        # raw tool-call chunks, flushed only for client tools
                     sent_any = False
                     turn_usage = None           # last usage report of this turn
@@ -398,9 +414,7 @@ def stream_turns(body: dict, chain: list[Model], rec: Rec):
 
                                     if delta.get("tool_calls"):
                                         for tc in delta["tool_calls"]:
-                                            slot = acc.setdefault(tc.get("index", 0), {
-                                                "id": None, "type": "function",
-                                                "function": {"name": "", "arguments": ""}})
+                                            slot = call_slot(acc, current, tc)
                                             if tc.get("id"):
                                                 slot["id"] = tc["id"]
                                             if tc.get("extra_content"):
